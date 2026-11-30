@@ -99,3 +99,14 @@ describe("ledger: paid and balance", () => {
     expect(within(panel).getByRole("table", { name: "Charges" })).toBeInTheDocument();
   });
 });
+
+describe("ledger: agreement cost", () => {
+  it("shows payments deducted from the agreement cost", async () => {
+    const withAgreement = { ...ledger, balances: { ...ledger.balances!, agreement_value: 3_225_000, agreement_paid: 372_500, agreement_balance: 2_852_500 } };
+    mockApi(makeUser("finance"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/ledger": withAgreement } });
+    renderApp("/post-sales/4");
+    const panel = await openLedger();
+    const a = within(panel).getByLabelText("Agreement cost");
+    expect(a).toHaveTextContent("Agreement cost₹ 32,25,000"); expect(a).toHaveTextContent("Paid₹ 3,72,500"); expect(a).toHaveTextContent("Balance₹ 28,52,500");
+  });
+});
