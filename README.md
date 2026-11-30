@@ -328,6 +328,8 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
 - Admins and the case owner get a bell notification and an email for every follow-up sent. Admins also get the daily
   demand reminders (due in 3 days, due today, overdue), by bell and email. Staff emails go through the background
   worker (`comms.staff_email`) and are not part of a customer's communication history.
+- Staff emails carry a full link to the case when `APP_URL` is set on the server (e.g. `http://35.207.197.25`), and
+  amounts in Indian format (Rs 3,25,725).
 
 ## Ledger: paid and balance per charge
 

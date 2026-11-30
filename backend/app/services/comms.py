@@ -341,3 +341,9 @@ def queue_staff_email(to: list[str], subject: str, body: str) -> None:
         import logging
 
         logging.getLogger(__name__).warning("Couldn't queue a staff email: %s", subject)
+
+
+def full_link(path: str) -> str:
+    """A clickable link for emails: the CRM's address (APP_URL) plus the page."""
+    base = (get_settings().app_url or "").rstrip("/")
+    return f"{base}{path}" if base else path

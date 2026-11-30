@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     )
     smtp_tls: bool = True
 
+    # The CRM's address for links in emails, e.g. "http://35.207.197.25" (later "https://crm.example.in")
+    app_url: str = ""
+
     # Customer portal: off until switched on; in production it also needs secure (HTTPS) cookies
     portal_enabled: bool = False
 
