@@ -63,3 +63,14 @@ describe("OCR and the sanction letter", () => {
     expect(within(sec).getByRole("link", { name: /Loan sanction letter: HDFC Bank/ })).toHaveAttribute("href", "/api/post-sales/documents/21/file");
   });
 });
+
+describe("OCR: charges table", () => {
+  it("shows the charges with paid and balance", async () => {
+    const charges = [{ head: "base_price", label: "Base price (agreed)", amount: 3_225_000, paid: 319_309, balance: 2_905_691 },
+      { head: "stamp_duty", label: "Stamp duty", amount: 246_800, paid: 0, balance: 246_800 }];
+    mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/ocr": ocr({ charges }) } });
+    renderApp("/post-sales/4?tab=ocr");
+    const sec = await screen.findByRole("region", { name: "Charges" });
+    expect(within(sec).getByRole("row", { name: /^Base price/ })).toHaveTextContent("₹ 32,25,000₹ 3,19,309₹ 29,05,691");
+  });
+});

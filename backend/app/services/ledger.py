@@ -179,3 +179,47 @@ def problems(ledger: Ledger) -> list[str]:
         if i.trigger_type == TriggerType.on_milestone and not i.milestone:
             out.append(f"Stage {i.name}: name its milestone")
     return out
+
+
+def paid_breakdown(
+    ledger: "Ledger", paid_by_stage: dict, paid_by_head: dict
+) -> tuple[dict[int, int], dict[int, int]]:
+    """How much of each charge and each payment stage has been paid (confirmed receipts).
+
+    Stage payments are split into their base and GST parts in each stage's own proportion. The base part is taken off
+    the base price first, then the other agreement items (parking, floor rise, ...) in ledger order; the GST part off
+    GST. Stamp duty, registration, legal and the other charges take the payments matched to them.
+    Returns ({charge id: paid}, {stage seq: paid})."""
+    stage_paid: dict[int, int] = {}
+    base_paid = gst_paid = 0
+    for i in ledger.schedule:
+        total = i.amount + i.gst
+        p = min(int(paid_by_stage.get(i.seq, 0)), total) if total > 0 else 0
+        stage_paid[i.seq] = p
+        g = round(p * i.gst / total) if total else 0
+        gst_paid += g
+        base_paid += p - g
+    charge_paid: dict[int, int] = {}
+    agreement = sorted(
+        [c for c in ledger.charges if c.head in AGREEMENT_HEADS and c.amount > 0],
+        key=lambda c: (c.head != ChargeHead.base_price, c.id),
+    )
+    for c in agreement:
+        take = min(base_paid, c.amount)
+        charge_paid[c.id] = take
+        base_paid -= take
+    head_left = {k: int(v) for k, v in paid_by_head.items()}
+    for c in ledger.charges:
+        if c.id in charge_paid:
+            continue
+        if c.head == ChargeHead.gst:
+            take = min(gst_paid, c.amount)
+            gst_paid -= take
+        elif c.head in AGREEMENT_HEADS:  # e.g. a discount: nothing is "paid" against it
+            take = 0
+        else:
+            key = c.head if c.head in head_left else getattr(c.head, "value", c.head)
+            take = min(head_left.get(key, 0), max(0, c.amount))
+            head_left[key] = head_left.get(key, 0) - take
+        charge_paid[c.id] = take
+    return charge_paid, stage_paid

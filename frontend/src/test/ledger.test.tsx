@@ -86,3 +86,16 @@ describe("ledger tab", () => {
     expect(screen.queryByRole("tab", { name: "Ledger" })).not.toBeInTheDocument();
   });
 });
+
+describe("ledger: paid and balance", () => {
+  it("the payment schedule shows paid and balance for each stage", async () => {
+    const paid = { ...ledger, schedule: [{ ...ledger.schedule[0], paid: 322_500, balance: 3_225 }, { ...ledger.schedule[1], paid: 0, balance: 2_931_525 }] };
+    mockApi(makeUser("finance"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/ledger": paid } });
+    renderApp("/post-sales/4");
+    const panel = await openLedger();
+    const sched = within(panel).getByRole("table", { name: "Payment schedule" });
+    expect(within(sched).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Stage", "Due", "Amount", "GST", "Total", "Paid", "Balance"]);
+    expect(within(sched).getByRole("row", { name: /^Booking/ })).toHaveTextContent("₹ 3,22,500₹ 3,225");
+    expect(within(panel).getByRole("table", { name: "Charges" })).toBeInTheDocument();
+  });
+});

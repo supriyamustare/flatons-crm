@@ -88,7 +88,21 @@ async def state(db: DbSession, case: PostSalesCase, user: User) -> dict:
         "warnings": [],
         "can_edit": user.role in MAKERS,
         "can_approve": False,
+        "charges": [],
     }
+    if ledger is not None:
+        pos_ = payments.position(ledger, receipts)
+        cpaid, _ = ledger_svc.paid_breakdown(ledger, pos_["paid_by_stage"], pos_["paid_by_head"])
+        out["charges"] = [
+            {
+                "head": c.head.value,
+                "label": c.label,
+                "amount": c.amount,
+                "paid": cpaid.get(c.id, 0),
+                "balance": c.amount - cpaid.get(c.id, 0),
+            }
+            for c in ledger.charges
+        ]
     if plan is None:
         if total is None:
             out["warnings"].append(

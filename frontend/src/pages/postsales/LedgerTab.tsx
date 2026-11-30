@@ -1,10 +1,11 @@
+import { ChargesTable } from "../../components/ledger/ChargesTable";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Modal, SelectInput, TextArea, TextInput, cx } from "../../components/ui";
 import { useToast } from "../../components/Toast";
 import { useCurrentUser } from "../../hooks/useAuth";
-import { AGREEMENT, OTHER, STATUS_LABELS, STATUTORY, TRIGGER_LABELS, inr, useLedger, useLedgerAction } from "../../hooks/useLedger";
+import { STATUS_LABELS, TRIGGER_LABELS, inr, useLedger, useLedgerAction } from "../../hooks/useLedger";
 import type { Charge, ChargeHead, Item, Ledger, Trigger } from "../../hooks/useLedger";
 import { errorMessage, formatDateTime } from "../../lib/api";
 
@@ -141,15 +142,6 @@ export function LedgerTab({ caseId }: { caseId: number }) {
     </section>
   );
   const t = l.totals!;
-  const group = (label: string, heads: ChargeHead[], total: number) => {
-    const rows = l.charges.filter((c) => heads.includes(c.head));
-    if (!rows.length) return null;
-    return (<tbody key={label} aria-label={label}>
-      <tr><th colSpan={2} scope="rowgroup" className="bg-paper px-3 py-1.5 text-left text-xs font-semibold text-muted">{label}</th></tr>
-      {rows.map((c, i) => <tr key={i} className="border-t border-line"><td className="px-3 py-1.5">{c.label}</td><td className="px-3 py-1.5 text-right tabular-nums">{inr(c.amount)}</td></tr>)}
-      <tr className="border-t border-line font-medium"><td className="px-3 py-1.5">{label.startsWith("GST") ? "Total GST" : `Total ${label.toLowerCase()}`}</td><td className="px-3 py-1.5 text-right tabular-nums">{inr(total)}</td></tr>
-    </tbody>);
-  };
   return (
     <section role="tabpanel" aria-label="Ledger" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-4 ring-1 ring-line">
@@ -179,14 +171,7 @@ export function LedgerTab({ caseId }: { caseId: number }) {
         <div className="space-y-3">
           <section aria-label="Charges" className="rounded-xl bg-white ring-1 ring-line">
             <div className="flex items-center justify-between px-3 pt-3"><h3 className="font-semibold">Charges</h3>{l.can_edit && <Button variant="ghost" onClick={() => setOpen("charges")}>Edit</Button>}</div>
-            <table className="mt-2 w-full text-sm">
-              <caption className="sr-only">Charges</caption>
-              {group("Agreement value", AGREEMENT, t.agreement_value)}
-              {group(`GST (${l.gst_pct}%)`, ["gst"], t.gst)}
-              {group("Statutory", STATUTORY, t.statutory)}
-              {group("Other charges", OTHER, t.other)}
-              <tfoot><tr className="border-t-2 border-ink font-semibold"><td className="px-3 py-2">Total payable</td><td className="px-3 py-2 text-right tabular-nums">{inr(t.total_payable)}</td></tr></tfoot>
-            </table>
+            <div className="mt-2 overflow-x-auto"><ChargesTable charges={l.charges} gstPct={l.gst_pct} /></div>
           </section>
           <section aria-label="Funding" className="rounded-xl bg-white p-3 text-sm ring-1 ring-line">
             <div className="flex items-center justify-between"><h3 className="font-semibold">Funding</h3>{l.can_edit && <Button variant="ghost" onClick={() => setOpen("funding")}>Edit</Button>}</div>
@@ -197,18 +182,20 @@ export function LedgerTab({ caseId }: { caseId: number }) {
         <section aria-label="Payment schedule" className="rounded-xl bg-white ring-1 ring-line">
           <div className="flex items-center justify-between px-3 pt-3"><h3 className="font-semibold">Payment schedule</h3>{l.can_edit && <Button variant="ghost" onClick={() => setOpen("schedule")}>Edit</Button>}</div>
           <div className="mt-2 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
+            <table className="w-full min-w-[720px] text-sm">
               <caption className="sr-only">Payment schedule</caption>
-              <thead className="text-xs text-muted"><tr>{["Stage", "Due", "Amount", "GST", "Total"].map((h, i) => <th key={h} scope="col" className={cx("px-3 py-1.5 font-normal", i >= 2 ? "text-right" : "text-left")}>{h}</th>)}</tr></thead>
+              <thead className="text-xs text-muted"><tr>{["Stage", "Due", "Amount", "GST", "Total", "Paid", "Balance"].map((h, i) => <th key={h} scope="col" className={cx("px-3 py-1.5 font-normal", i >= 2 ? "text-right" : "text-left")}>{h}</th>)}</tr></thead>
               <tbody>{l.schedule.map((i) => (
                 <tr key={i.seq} className="border-t border-line">
                   <td className="px-3 py-1.5">{i.name}{i.is_due && <> <Badge tone="gold">Due</Badge></>}</td>
                   <td className="px-3 py-1.5 text-xs text-muted">{i.trigger_type === "on_milestone" ? `Milestone: ${i.milestone}` : i.due_date}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{inr(i.amount)}</td><td className="px-3 py-1.5 text-right tabular-nums">{inr(i.gst)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{inr(i.amount + i.gst)}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">{inr(i.paid ?? 0)}</td><td className="px-3 py-1.5 text-right tabular-nums">{inr(i.balance ?? i.amount + i.gst)}</td>
                 </tr>))}</tbody>
               <tfoot><tr className="border-t-2 border-ink font-semibold"><td className="px-3 py-2" colSpan={2}>Total</td><td className="px-3 py-2 text-right tabular-nums">{inr(t.schedule_amount)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{inr(t.schedule_gst)}</td><td className="px-3 py-2 text-right tabular-nums">{inr(t.schedule_amount + t.schedule_gst)}</td></tr></tfoot>
+                <td className="px-3 py-2 text-right tabular-nums">{inr(t.schedule_gst)}</td><td className="px-3 py-2 text-right tabular-nums">{inr(t.schedule_amount + t.schedule_gst)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{inr(l.schedule.reduce((a, x) => a + (x.paid ?? 0), 0))}</td><td className="px-3 py-2 text-right tabular-nums">{inr(l.schedule.reduce((a, x) => a + (x.balance ?? x.amount + x.gst), 0))}</td></tr></tfoot>
             </table>
           </div>
         </section>
