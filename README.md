@@ -317,6 +317,15 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
   or one unit type. A unit's panel shows the plans for its floor and its type, or the project-wide plans if there
   are none more specific.
 
+## Ledger: paid and balance per charge
+
+- Ledger tab: the Charges table shows Amount, Paid and Balance for each charge (with group and grand totals), and the
+  Payment schedule shows Paid and Balance for each stage. Only confirmed receipts count. A stage payment is split into
+  its base and GST parts in the stage's own proportion; the base part comes off the base price first, then the other
+  agreement items (parking, floor rise, ...), the GST part off GST; stamp duty, registration and the other charges take
+  the payments matched to them (`ledger.paid_breakdown`, shared by the Ledger and OCR tabs).
+- OCR tab: the same Charges table (paid and balance).
+
 ## Lead 30-day window and demand due dates
 
 - Each open lead (not booked, lost or junk) has 30 days from creation to convert: leads carry `days_left` and

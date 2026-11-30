@@ -1,3 +1,4 @@
+import { ChargesTable } from "../../components/ledger/ChargesTable";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,6 +42,11 @@ export function OcrTab({ caseId }: { caseId: number }) {
           .map(([l, v]) => <div key={l} className={cx("rounded-lg p-3 ring-1 ring-line", l.startsWith("Shortfall") && (v as number) > 0 || l.endsWith("overdue") && (v as number) > 0 ? "bg-danger-soft" : "bg-white")}>
             <dt className="text-xs text-muted">{l}</dt><dd className="font-semibold tabular-nums">{v == null ? "—" : inr(v as number)}</dd></div>)}
       </dl>}
+      {s.charges?.length > 0 && <section aria-label="Charges" className="overflow-x-auto rounded-xl bg-white p-4 ring-1 ring-line">
+        <h3 className="mb-1 font-semibold">Charges</h3>
+        <p className="mb-2 text-xs text-muted">What’s been paid against each charge (confirmed receipts). Stage payments come off the base price and GST.</p>
+        <ChargesTable charges={s.charges} />
+      </section>}
       {s.stages.length > 0 && <section aria-label="Own share and loan share by stage" className="overflow-x-auto rounded-xl bg-white p-4 ring-1 ring-line">
         <h3 className="mb-2 font-semibold">Own share and loan share by stage</h3>
         <p className="mb-2 text-xs text-muted">The customer’s own share is paid first, from the earliest stages; the loan pays the rest.</p>

@@ -87,6 +87,8 @@ class ChargeOut(BaseModel):
     head: ChargeHead
     label: str
     amount: int
+    paid: int = 0  # confirmed receipts taken off this charge
+    balance: int = 0
 
 
 class ItemOut(BaseModel):
@@ -100,6 +102,8 @@ class ItemOut(BaseModel):
     due_date: date | None
     milestone: str | None
     is_due: bool = False
+    paid: int = 0
+    balance: int = 0
 
 
 class LedgerOut(BaseModel):
@@ -159,6 +163,9 @@ async def _out(db: DbSession, case: PostSalesCase, ledger: Ledger | None, user: 
         )
     }
     brief = lambda uid: UserBrief.model_validate(users[uid]) if uid in users else None  # noqa: E731
+    receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == ledger.case_id)))
+    pos = payments.position(ledger, receipts)
+    cpaid, spaid = svc.paid_breakdown(ledger, pos["paid_by_stage"], pos["paid_by_head"])
     return LedgerOut(
         exists=True,
         status=ledger.status,
@@ -172,9 +179,20 @@ async def _out(db: DbSession, case: PostSalesCase, ledger: Ledger | None, user: 
         submitted_at=ledger.submitted_at,
         approved_by=brief(ledger.approved_by_id),
         approved_at=ledger.approved_at,
-        charges=[ChargeOut.model_validate(c) for c in ledger.charges],
+        charges=[
+            ChargeOut.model_validate(c).model_copy(
+                update={"paid": cpaid.get(c.id, 0), "balance": c.amount - cpaid.get(c.id, 0)}
+            )
+            for c in ledger.charges
+        ],
         schedule=[
-            ItemOut.model_validate(i).model_copy(update={"is_due": svc.is_due(i, t)})
+            ItemOut.model_validate(i).model_copy(
+                update={
+                    "is_due": svc.is_due(i, t),
+                    "paid": spaid.get(i.seq, 0),
+                    "balance": i.amount + i.gst - spaid.get(i.seq, 0),
+                }
+            )
             for i in ledger.schedule
         ],
         totals=svc.totals(ledger),

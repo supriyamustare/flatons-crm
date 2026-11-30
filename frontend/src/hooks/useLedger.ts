@@ -6,8 +6,8 @@ export type LedgerStatus = "draft" | "pending_approval" | "approved";
 export type ChargeHead = "base_price" | "floor_rise" | "plc" | "parking" | "amenities" | "discount" | "gst" | "stamp_duty" | "registration"
   | "legal" | "furnishing" | "maintenance_deposit" | "society_formation" | "other";
 export type Trigger = "on_booking" | "on_date" | "on_milestone";
-export interface Charge { id?: number; head: ChargeHead; label: string; amount: number }
-export interface Item { id?: number; seq?: number; name: string; amount: number; gst: number; trigger_type: Trigger; due_date: string | null; milestone: string | null; is_due?: boolean }
+export interface Charge { id?: number; head: ChargeHead; label: string; amount: number; paid?: number; balance?: number }
+export interface Item { id?: number; seq?: number; name: string; amount: number; gst: number; trigger_type: Trigger; due_date: string | null; milestone: string | null; is_due?: boolean; paid?: number; balance?: number }
 export interface Ledger {
   exists: boolean; status: LedgerStatus | null; version: number; gst_pct: number; loan_sanctioned: number; lender: string | null; loan_reference: string | null;
   note: string | null; submitted_by: UserBrief | null; submitted_at: string | null; approved_by: UserBrief | null; approved_at: string | null;
