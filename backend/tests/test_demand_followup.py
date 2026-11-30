@@ -126,3 +126,30 @@ async def test_admins_follow_the_daily_demand_timeline(login_as, db, case, staff
         )
     )
     assert any(s[1].startswith("Payment due in 3 days") and admin.email in s[0] for s in staff_mail)
+
+
+async def test_staff_emails_have_a_full_link_and_indian_amounts(
+    login_as, db, case, staff_mail, monkeypatch
+):
+    import re
+
+    monkeypatch.setattr(comms.get_settings(), "app_url", "http://35.207.197.25/")
+    await issue_one(login_as, db, case)
+    d = await db.scalar(select(Demand).where(Demand.status == "issued"))
+    await approve_template(db, login_as)
+    await profile(db, case)
+    pse, _ = await login_as(Role.postsales_exec)
+    assert (
+        await pse.post(f"/api/post-sales/cases/{case}/demands/{d.id}/follow-up")
+    ).status_code == 200
+    body = staff_mail[-1][2]
+    assert f"Open the case: http://35.207.197.25/post-sales/{case}?tab=demands" in body
+    assert re.search(r"Rs \d{1,2},\d{2},\d{3} outstanding", body), body  # e.g. Rs 3,25,725
+    d.due_date = TODAY + timedelta(days=3)
+    await db.commit()
+    await run_reminders(db, TODAY)
+    await db.commit()
+    reminder = next(s for s in staff_mail if s[1].startswith("Payment due in 3 days"))
+    assert "http://35.207.197.25/post-sales/" in reminder[2] and re.search(
+        r"Rs \d{1,2},\d{2},\d{3}", reminder[2]
+    )

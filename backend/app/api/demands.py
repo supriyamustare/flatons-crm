@@ -638,7 +638,7 @@ async def follow_up(
     code = svc.code(d)
     name = case.booking.customer_name or case.booking.lead.name
     title = f"Follow-up sent: {name}, {code}"
-    body = f"{d.stage_name}: demanded {issued_on:%d %b %Y}, {passed} days passed, {status_text} (due {d.due_date:%d %b %Y}). Rs {outstanding:,} outstanding. Sent by {user.full_name}."
+    body = f"{d.stage_name}: demanded {issued_on:%d %b %Y}, {passed} days passed, {status_text} (due {d.due_date:%d %b %Y}). Rs {comms.money(outstanding)} outstanding. Sent by {user.full_name}."
     admins = list(
         await db.scalars(select(User).where(User.is_active.is_(True), User.role == Role.admin))
     )
@@ -677,6 +677,6 @@ async def follow_up(
     comms.queue_staff_email(
         [u.email for u in people.values() if u.id != user.id],
         title,
-        body + f"\n\nOpen the case: /post-sales/{case.id}?tab=demands",
+        body + f"\n\nOpen the case: {comms.full_link(f'/post-sales/{case.id}?tab=demands')}",
     )
     return await summary(db, case, user)
