@@ -1,3 +1,4 @@
+import { ConversionBadge } from "../../components/leads/ConversionBadge";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ArrowRightLeft, CalendarPlus, Phone, Plus, Search, SlidersHorizontal, StickyNote } from "lucide-react";
@@ -207,7 +208,7 @@ export function LeadsPage() {
                       <span className="block truncate font-medium text-ink">{l.name}</span>
                       <span className="block text-sm text-muted">{formatMobile(l.mobile)}</span>
                     </span>
-                    <StatusBadge status={l.status} />
+                    <StatusBadge status={l.status} /> <ConversionBadge days={l.days_left} />
                   </div>
                   <p className="mt-1.5 truncate text-xs text-muted">
                     {[l.project?.name, formatBudget(l.budget_min, l.budget_max), SOURCE_LABELS[l.source]]
@@ -247,7 +248,7 @@ export function LeadsPage() {
                       <div className="text-xs whitespace-nowrap text-muted">{formatMobile(l.mobile)}</div>
                       <div className="text-xs whitespace-nowrap text-muted">{l.lead_code}</div>
                     </td>
-                    <td className="px-4 py-3"><StatusBadge status={l.status} /></td>
+                    <td className="px-4 py-3"><StatusBadge status={l.status} /> <ConversionBadge days={l.days_left} /></td>
                     <td className="px-4 py-3">
                       <div>{l.project?.name ?? "—"}</div>
                       <div className="text-xs text-muted">{formatBudget(l.budget_min, l.budget_max)}</div>

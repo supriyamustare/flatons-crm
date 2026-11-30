@@ -14,6 +14,8 @@ export interface ProjectBrief { id: number; name: string }
 export interface Project extends ProjectBrief { is_active: boolean }
 
 export interface Lead {
+  days_left?: number | null; // open leads: days left of the 30 to convert (negative once past)
+  conversion_due_on?: string | null;
   id: number;
   lead_code: string;
   name: string;
@@ -76,11 +78,12 @@ export interface LeadFilters {
   unassigned: boolean;
   created_from: string | null;
   created_to: string | null;
+  conversion?: "overdue" | "due_7" | null;
 }
 
 export const EMPTY_FILTERS: LeadFilters = {
   statuses: [], sources: [], project_id: null, assigned_to_id: null,
-  unassigned: false, created_from: null, created_to: null,
+  unassigned: false, created_from: null, created_to: null, conversion: null,
 };
 
 export const STATUS_LABELS: Record<LeadStatus, string> = {
@@ -177,6 +180,6 @@ export const rupeesToLakh = (v: number | null): string => (v === null ? "" : tri
 export function countActiveFilters(f: LeadFilters): number {
   return (
     (f.statuses.length ? 1 : 0) + (f.sources.length ? 1 : 0) + (f.project_id ? 1 : 0) +
-    (f.assigned_to_id || f.unassigned ? 1 : 0) + (f.created_from || f.created_to ? 1 : 0)
+    (f.assigned_to_id || f.unassigned ? 1 : 0) + (f.created_from || f.created_to ? 1 : 0) + (f.conversion ? 1 : 0)
   );
 }

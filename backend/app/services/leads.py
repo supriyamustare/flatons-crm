@@ -238,6 +238,17 @@ async def search_leads(db: AsyncSession, user: User, f: LeadSearch) -> tuple[lis
         stmt = stmt.where(Lead.assigned_to_id.is_(None))
     elif f.assigned_to_id is not None:
         stmt = stmt.where(Lead.assigned_to_id == f.assigned_to_id)
+    if f.conversion:
+        from app.schemas.lead import CLOSED_STATUSES, CONVERSION_DAYS
+
+        start = datetime.combine(
+            datetime.now(IST).date() - timedelta(days=CONVERSION_DAYS), time.min, IST
+        )
+        stmt = stmt.where(Lead.status.notin_(CLOSED_STATUSES))
+        if f.conversion == "overdue":
+            stmt = stmt.where(Lead.created_at < start)
+        else:  # 0 to 7 days left
+            stmt = stmt.where(Lead.created_at >= start, Lead.created_at < start + timedelta(days=8))
     if f.created_from:
         stmt = stmt.where(Lead.created_at >= datetime.combine(f.created_from, time.min, IST))
     if f.created_to:

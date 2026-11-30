@@ -1,3 +1,4 @@
+import { ConversionBadge } from "../../components/leads/ConversionBadge";
 import { BookFlatDialog } from "../../components/bookings/BookFlatDialog";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -147,6 +148,7 @@ function LeadView({ lead }: { lead: LeadDetail }) {
           <h1 className="font-display text-3xl text-forest-900">{lead.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
             <StatusBadge status={lead.status} />
+            <ConversionBadge days={lead.days_left} />
             {lead.lost_reason && <span>{lead.lost_reason}</span>}
           </div>
         </div>
