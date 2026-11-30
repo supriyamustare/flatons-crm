@@ -8,13 +8,23 @@ import type { Demand, IssueMethod } from "../../hooks/useDemands";
 import { inr } from "../../hooks/useLedger";
 import { errorMessage } from "../../lib/api";
 
+function DueBadge({ days }: { days: number | null | undefined }) {
+  if (days === null || days === undefined) return null;
+  const text = days < 0 ? `Overdue ${-days} day${days === -1 ? "" : "s"}` : days === 0 ? "Due today" : `${days} day${days === 1 ? "" : "s"} left`;
+  return <span title="Due the project’s payment period after it was issued" className={cx("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+    days < 0 ? "bg-danger-soft text-danger" : days <= 3 ? "bg-gold-100 text-gold-800" : "bg-forest-50 text-forest-800")}>{text}</span>;
+}
+
 export function DemandsTab({ caseId }: { caseId: number }) {
   const q = useDemands(caseId); const act = useDemandAction(caseId); const toast = useToast();
   const [open, setOpen] = useState<null | { kind: "issue" | "return" | "cancel"; d: Demand }>(null);
   const [method, setMethod] = useState<IssueMethod>("email"); const [reason, setReason] = useState(""); const [reissue, setReissue] = useState(true);
+  const [show, setShow] = useState<"all" | "overdue" | "soon" | "open">("all");
   if (q.isPending) return <div className="h-40 animate-pulse rounded-xl bg-white" />;
   if (q.isError) return <Alert>{errorMessage(q.error)}</Alert>;
   const data = q.data;
+  const shown = data.demands.filter((d) => show === "all" ? true : d.days_left === null || d.days_left === undefined ? false
+    : show === "overdue" ? d.days_left < 0 : show === "soon" ? d.days_left >= 0 && d.days_left <= 3 : true);
   const done = (msg: string) => ({ onSuccess: () => { toast(msg); setOpen(null); setReason(""); } });
   const tone = (s: Demand["status"]) => (s === "issued" || s === "approved" ? "neutral" : s === "cancelled" ? "muted" : "gold") as "neutral" | "gold" | "muted";
   return (
@@ -30,13 +40,20 @@ export function DemandsTab({ caseId }: { caseId: number }) {
         </div>
       )}
       {data.demands.length === 0 ? <p className="rounded-xl border border-dashed border-line bg-white px-6 py-8 text-center text-sm text-muted">No demands yet. They’re drafted when a construction milestone is verified.</p> : (
+        <>
+        {data.demands.some((d) => d.status === "issued") && (
+          <div className="w-64"><SelectInput label="Show" value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
+            <option value="all">All demands</option><option value="overdue">Overdue</option><option value="soon">Due in 3 days or less</option><option value="open">Not fully paid</option>
+          </SelectInput></div>
+        )}
+        {shown.length === 0 && <p className="rounded-xl border border-dashed border-line bg-white px-6 py-6 text-center text-sm text-muted">No demands match.</p>}
         <ul className="space-y-3">
-          {data.demands.map((d) => (
+          {shown.map((d) => (
             <li key={d.id} className={cx("rounded-xl bg-white p-4 ring-1 ring-line", d.status === "cancelled" && "opacity-70")}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-semibold">{d.demand_no} · {d.stage_name} <Badge tone={tone(d.status)}>{DEMAND_STATUS[d.status]}</Badge>
-                    {d.status === "issued" && <> <Badge tone={d.payment === "overdue" ? "gold" : "neutral"}>{d.payment === "paid" ? "Paid" : d.payment === "overdue" ? "Overdue" : d.payment === "part paid" ? "Part paid" : "Unpaid"}</Badge></>}</p>
+                    {d.status === "issued" && <> <Badge tone={d.payment === "overdue" ? "gold" : "neutral"}>{d.payment === "paid" ? "Paid" : d.payment === "overdue" ? "Overdue" : d.payment === "part paid" ? "Part paid" : "Unpaid"}</Badge> <DueBadge days={d.days_left} /></>}</p>
                   <p className="text-sm">Total due <b>{inr(d.total_due)}</b> by <b>{d.due_date}</b> <span className="text-muted">(this stage {inr(d.stage_amount)}{d.previous_dues ? ` + earlier dues ${inr(d.previous_dues)}` : ""})</span></p>
                   <p className="text-xs text-muted">Demanded {d.demanded_on}{d.supersedes ? ` · replaces ${d.supersedes}` : ""}{d.submitted_by ? ` · submitted by ${d.submitted_by.full_name}` : ""}{d.approved_by ? ` · approved by ${d.approved_by.full_name}` : ""}{d.issued_by ? ` · issued by ${d.issued_by.full_name} (${ISSUE_LABELS[d.issue_method!]})` : ""}</p>
                   {d.note && d.status === "draft" && <p className="text-xs text-danger">Returned: {d.note}</p>}
@@ -55,6 +72,7 @@ export function DemandsTab({ caseId }: { caseId: number }) {
             </li>
           ))}
         </ul>
+        </>
       )}
       {open?.kind === "issue" && (
         <Modal title={`Issue ${open.d.demand_no}`} onClose={() => setOpen(null)}>

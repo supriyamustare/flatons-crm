@@ -107,3 +107,53 @@ async def test_demands_are_due_15_days_after_issue(login_as, db, case):
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     await db.refresh(ledger)
     assert next(i for i in ledger.schedule if i.seq == d.stage_seq).due_date == d.due_date
+
+
+async def test_issued_demands_count_down_until_paid(login_as, db, case):
+    from app.models.demand import Demand
+
+    await test_demands_are_due_15_days_after_issue(login_as, db, case)
+    fin, _ = await login_as(Role.finance)
+    rows = (await fin.get(f"/api/post-sales/cases/{case}/demands")).json()["demands"]
+    issued = next(r for r in rows if r["status"] == "issued")
+    assert issued["days_left"] == 15
+    d = await db.get(Demand, issued["id"])
+    d.due_date = TODAY - timedelta(days=4)
+    await db.commit()
+    issued = next(
+        r
+        for r in (await fin.get(f"/api/post-sales/cases/{case}/demands")).json()["demands"]
+        if r["id"] == d.id
+    )
+    assert issued["days_left"] == -4 and issued["payment"] == "overdue"
+    drafts = [r for r in rows if r["status"] != "issued"]
+    assert all(r["days_left"] is None for r in drafts)  # no countdown before it's issued
+
+
+async def test_a_paid_demand_has_no_countdown(login_as, db, case):
+    from tests.test_payments import rec
+
+    await test_demands_are_due_15_days_after_issue(login_as, db, case)
+    fin, _ = await login_as(Role.finance)
+    chk, _ = await login_as(Role.finance_approver)
+    issued = next(
+        r
+        for r in (await fin.get(f"/api/post-sales/cases/{case}/demands")).json()["demands"]
+        if r["status"] == "issued"
+    )
+    amt = issued["outstanding_now"]
+    r = await fin.post(
+        f"/api/post-sales/cases/{case}/receipts",
+        json=rec(
+            amt, ref="UTR-PLINTH", matches=[{"stage_seq": issued["stage_seq"], "amount": amt}]
+        ),
+    )
+    assert r.status_code in (200, 201), r.text
+    rid = max(x["id"] for x in r.json()["receipts"])
+    await chk.post(f"/api/post-sales/cases/{case}/receipts/{rid}/confirm")
+    issued = next(
+        r
+        for r in (await fin.get(f"/api/post-sales/cases/{case}/demands")).json()["demands"]
+        if r["id"] == issued["id"]
+    )
+    assert issued["payment"] == "paid" and issued["days_left"] is None

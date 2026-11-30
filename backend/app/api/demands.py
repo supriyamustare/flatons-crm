@@ -65,6 +65,9 @@ class DemandOut(BaseModel):
     due_date: date
     status: DemandStatus
     payment: str  # unpaid / part paid / paid / overdue (for issued demands, from receipts now)
+    days_left: int | None = (
+        None  # issued and not fully paid: days until the due date (negative once overdue)
+    )
     outstanding_now: int
     note: str | None
     cancel_reason: str | None
@@ -147,6 +150,9 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
                 due_date=d.due_date,
                 status=d.status,
                 payment=pay,
+                days_left=(d.due_date - t).days
+                if d.status == DemandStatus.issued and stage_out > 0
+                else None,
                 outstanding_now=stage_out,
                 note=d.note,
                 cancel_reason=d.cancel_reason,

@@ -325,6 +325,9 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
   if unassigned) once when a lead passes 30 days, only for leads that crossed in the last 3 days.
 - A demand is due the project's payment period (15 days by default) after it is issued: issuing sets the demand's due
   date, its frozen letter and the matching ledger stage to issue date + period.
+- Demands tab: each issued demand not fully paid shows a countdown (`days_left` on each demand: green, amber in the
+  last 3 days, "Due today", red "Overdue N days"; nothing once paid), and a Show filter (overdue / due in 3 days or less /
+  not fully paid).
 
 ## Bookings: payment references, no customer block
 
