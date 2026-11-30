@@ -110,3 +110,31 @@ describe("demands tab", () => {
     expect(art).toHaveTextContent("50200012345678");
   });
 });
+
+describe("demand countdown", () => {
+  const issued = (id: number, days_left: number | null, payment = "unpaid"): Demand => ({ ...draft, id, demand_no: `DMD-0000${id}`, stage_name: `Stage ${id}`, status: "issued", payment, days_left });
+  const list = { ...ready, demands: [issued(1, 15), issued(2, 2), issued(3, 0), issued(4, -4, "overdue"), issued(5, null, "paid"), { ...draft, id: 6, demand_no: "DMD-00006" }] };
+
+  it("shows days left, the last 3 days, due today and overdue; nothing once paid or before issue", async () => {
+    mockApi(makeUser("finance"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": list } });
+    renderApp("/post-sales/4?tab=demands");
+    const row = async (no: string) => (await screen.findByText(new RegExp(`${no} ·`))).closest("li")!;
+    expect(await row("DMD-00001")).toHaveTextContent("15 days left");
+    expect((await row("DMD-00002")).textContent).toContain("2 days left");
+    expect(await row("DMD-00003")).toHaveTextContent("Due today");
+    expect(await row("DMD-00004")).toHaveTextContent("Overdue 4 days");
+    expect(await row("DMD-00005")).not.toHaveTextContent(/days left|Overdue \d|Due today/);
+    expect(await row("DMD-00006")).not.toHaveTextContent(/days left|Overdue \d|Due today/);
+  });
+
+  it("the Show filter narrows to overdue demands", async () => {
+    mockApi(makeUser("finance"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": list } });
+    renderApp("/post-sales/4?tab=demands");
+    await userEvent.selectOptions(await screen.findByLabelText("Show"), "overdue");
+    expect(screen.getByText(/DMD-00004 ·/)).toBeInTheDocument();
+    expect(screen.queryByText(/DMD-00001 ·/)).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Show"), "soon");
+    expect(screen.getByText(/DMD-00002 ·/)).toBeInTheDocument(); expect(screen.getByText(/DMD-00003 ·/)).toBeInTheDocument();
+    expect(screen.queryByText(/DMD-00004 ·/)).not.toBeInTheDocument();
+  });
+});
