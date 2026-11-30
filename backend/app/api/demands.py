@@ -375,6 +375,15 @@ async def issue(
         datetime.now(UTC),
         body.method,
     )
+    # Due the project's payment period (15 days by default) after it's issued to the customer
+    issued_on = datetime.now(UTC).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
+    d.due_date = issued_on + timedelta(days=svc.due_days(case.booking.project))
+    if d.letter:
+        d.letter = {**d.letter, "due_date": d.due_date.isoformat()}
+    ledger = await _ledger(db, case_id)
+    for item in ledger.schedule:
+        if item.seq == d.stage_seq:
+            item.due_date = d.due_date
     _log(
         db,
         case,

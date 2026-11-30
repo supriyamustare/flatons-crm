@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -6,6 +6,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    computed_field,
     field_validator,
     model_validator,
 )
@@ -112,6 +113,11 @@ class DuplicateCheck(BaseModel):
     exclude_id: int | None = None
 
 
+CONVERSION_DAYS = 30
+CLOSED_STATUSES = (LeadStatus.booked, LeadStatus.lost, LeadStatus.junk)
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
 class LeadOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -141,6 +147,20 @@ class LeadOut(BaseModel):
     last_activity_at: datetime
     created_at: datetime
     updated_at: datetime
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def conversion_due_on(self) -> date | None:
+        """Each open lead has 30 days from creation to convert (book)."""
+        if self.status in CLOSED_STATUSES:
+            return None
+        return self.created_at.astimezone(_IST).date() + timedelta(days=CONVERSION_DAYS)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def days_left(self) -> int | None:
+        due = self.conversion_due_on
+        return None if due is None else (due - datetime.now(_IST).date()).days
 
 
 class ActivityOut(BaseModel):
@@ -202,6 +222,9 @@ class LeadSearch(BaseModel):
     unassigned: bool = False
     created_from: date | None = None
     created_to: date | None = None
+    conversion: Literal["overdue", "due_7"] | None = (
+        None  # open leads past their 30 days, or with 7 days or fewer left
+    )
     sort: SortField = "created_at"
     order: Literal["asc", "desc"] = "desc"
     page: Annotated[int, Field(ge=1)] = 1

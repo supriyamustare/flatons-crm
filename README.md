@@ -317,6 +317,15 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
   or one unit type. A unit's panel shows the plans for its floor and its type, or the project-wide plans if there
   are none more specific.
 
+## Lead 30-day window and demand due dates
+
+- Each open lead (not booked, lost or junk) has 30 days from creation to convert: leads carry `days_left` and
+  `conversion_due_on`; the list and lead page show a badge (green, amber in the last 7 days, red "Over 30 days"); the
+  leads filter has a "30-day window" (7 days or fewer left / over 30 days). The daily job tells the owner (or managers,
+  if unassigned) once when a lead passes 30 days, only for leads that crossed in the last 3 days.
+- A demand is due the project's payment period (15 days by default) after it is issued: issuing sets the demand's due
+  date, its frozen letter and the matching ledger stage to issue date + period.
+
 ## Bookings: payment references, no customer block
 
 - The "Book this flat" form no longer shows the Customer block (customer details and payment preference); the

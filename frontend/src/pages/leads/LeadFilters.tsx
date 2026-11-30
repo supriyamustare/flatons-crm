@@ -77,6 +77,9 @@ export function FilterDialog({
             {people.data?.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
           </SelectInput>
         )}
+        <SelectInput label="30-day window" value={f.conversion ?? ""} onChange={(e) => setF({ ...f, conversion: (e.target.value || null) as LeadFilters["conversion"] })}>
+          <option value="">All leads</option><option value="due_7">7 days or fewer left</option><option value="overdue">Over 30 days without a booking</option>
+        </SelectInput>
         <div className="grid grid-cols-2 gap-3">
           <TextInput label="Created from" type="date" value={f.created_from ?? ""}
             onChange={(e) => setF({ ...f, created_from: e.target.value || null })} />

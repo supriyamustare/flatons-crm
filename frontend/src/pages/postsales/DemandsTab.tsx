@@ -60,6 +60,7 @@ export function DemandsTab({ caseId }: { caseId: number }) {
         <Modal title={`Issue ${open.d.demand_no}`} onClose={() => setOpen(null)}>
           <form className="space-y-3" onSubmit={(e: FormEvent) => { e.preventDefault(); act.mutate({ path: `/${open.d.id}/issue`, body: { method } }, done(`${open.d.demand_no} issued`)); }}>
             <p className="text-sm">Print or save the letter, send it to the customer, then record how it was sent.</p>
+            <p className="text-sm">The due date becomes <b>today plus the project’s payment period</b> (15 days by default), counted from the day it’s issued. The letter and the customer’s ledger use that date.</p>
             <SelectInput label="Sent by" value={method} onChange={(e) => setMethod(e.target.value as IssueMethod)}>
               {(Object.keys(ISSUE_LABELS) as IssueMethod[]).map((k) => <option key={k} value={k}>{ISSUE_LABELS[k]}</option>)}</SelectInput>
             <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setOpen(null)}>Cancel</Button><Button type="submit" loading={act.isPending}>Mark issued</Button></div>

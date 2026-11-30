@@ -224,7 +224,51 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
     from app.services.possession import run_snag_reminders
 
     counts |= await run_snag_reminders(db, today, send)
+    counts |= await run_lead_conversion_alerts(db, today, send)
     from app.api.aftersales import run_defect_reminders
 
     counts |= await run_defect_reminders(db, today, send)
     return counts
+
+
+async def run_lead_conversion_alerts(db, today, send) -> dict:
+    """Once per lead: tell the owner (or managers, if unassigned) when an open lead passes its 30 days without a booking.
+    Only leads that crossed in the last 3 days, so switching this on doesn't flood everyone with old leads."""
+    from datetime import datetime, time, timedelta, timezone
+
+    from sqlalchemy import select
+
+    from app.models.lead import Lead
+    from app.models.notification import Notification
+    from app.models.user import Role, User
+    from app.schemas.lead import CLOSED_STATUSES, CONVERSION_DAYS
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    newest = datetime.combine(
+        today - timedelta(days=CONVERSION_DAYS), time.min, ist
+    )  # created before this: past 30 days
+    oldest = newest - timedelta(days=3)
+    managers = list(
+        await db.scalars(select(User.id).where(User.is_active.is_(True), User.role == Role.manager))
+    )
+    n = 0
+    for lead in await db.scalars(
+        select(Lead).where(
+            Lead.status.notin_(CLOSED_STATUSES), Lead.created_at < newest, Lead.created_at >= oldest
+        )
+    ):
+        link = f"/leads/{lead.id}"
+        if await db.scalar(
+            select(Notification.id).where(
+                Notification.type == "lead_over_30_days", Notification.link == link
+            )
+        ):
+            continue
+        n += await send(
+            [lead.assigned_to_id] if lead.assigned_to_id else managers,
+            type="lead_over_30_days",
+            title=f"Lead over 30 days without a booking: {lead.name}",
+            body=f"{lead.lead_code} was created {lead.created_at.astimezone(ist):%d %b}",
+            link=link,
+        )
+    return {"leads_over_30_days": n}
