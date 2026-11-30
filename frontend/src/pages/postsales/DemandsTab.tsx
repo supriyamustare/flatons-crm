@@ -1,18 +1,32 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { FileText, Plus } from "lucide-react";
+import { FileText, Mail, Plus } from "lucide-react";
 import { Alert, Badge, Button, Modal, SelectInput, TextArea, cx } from "../../components/ui";
 import { useToast } from "../../components/Toast";
 import { DEMAND_STATUS, ISSUE_LABELS, useDemandAction, useDemands } from "../../hooks/useDemands";
 import type { Demand, IssueMethod } from "../../hooks/useDemands";
 import { inr } from "../../hooks/useLedger";
-import { errorMessage } from "../../lib/api";
+import { errorMessage, formatDateTime } from "../../lib/api";
 
 function DueBadge({ days }: { days: number | null | undefined }) {
   if (days === null || days === undefined) return null;
   const text = days < 0 ? `Overdue ${-days} day${days === -1 ? "" : "s"}` : days === 0 ? "Due today" : `${days} day${days === 1 ? "" : "s"} left`;
   return <span title="Due the project’s payment period after it was issued" className={cx("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
     days < 0 ? "bg-danger-soft text-danger" : days <= 3 ? "bg-gold-100 text-gold-800" : "bg-forest-50 text-forest-800")}>{text}</span>;
+}
+
+function DemandTimeline({ d }: { d: Demand }) {
+  const passed = d.days_passed ?? 0; const period = Math.max(1, d.period_days ?? 15); const left = d.days_left;
+  const pct = Math.min(100, Math.max(0, (passed / period) * 100));
+  const over = left !== null && left !== undefined && left < 0;
+  return (
+    <div aria-label="Demand timeline" className="mt-1 rounded-lg bg-paper p-2 text-xs">
+      <div className="flex justify-between gap-2"><span>Demand date <b>{d.issued_on}</b></span><span>Today</span><span>Due <b>{d.due_date}</b></span></div>
+      <div className="my-1.5 h-2 rounded-full bg-white ring-1 ring-line" role="progressbar" aria-valuemin={0} aria-valuemax={period} aria-valuenow={Math.min(passed, period)} aria-label="Days passed">
+        <div className={cx("h-2 rounded-full", over ? "bg-danger" : left !== null && left !== undefined && left <= 3 ? "bg-gold-500" : "bg-forest-700")} style={{ width: `${over ? 100 : pct}%` }} /></div>
+      <p><b>{passed}</b> day{passed === 1 ? "" : "s"} passed · {left === null || left === undefined ? "paid" : over ? <b className="text-danger">overdue {-left} day{left === -1 ? "" : "s"}</b> : <><b>{left}</b> day{left === 1 ? "" : "s"} remaining</>}</p>
+    </div>
+  );
 }
 
 export function DemandsTab({ caseId }: { caseId: number }) {
@@ -58,8 +72,16 @@ export function DemandsTab({ caseId }: { caseId: number }) {
                   <p className="text-xs text-muted">Demanded {d.demanded_on}{d.supersedes ? ` · replaces ${d.supersedes}` : ""}{d.submitted_by ? ` · submitted by ${d.submitted_by.full_name}` : ""}{d.approved_by ? ` · approved by ${d.approved_by.full_name}` : ""}{d.issued_by ? ` · issued by ${d.issued_by.full_name} (${ISSUE_LABELS[d.issue_method!]})` : ""}</p>
                   {d.note && d.status === "draft" && <p className="text-xs text-danger">Returned: {d.note}</p>}
                   {d.cancel_reason && <p className="text-xs text-danger">Cancelled: {d.cancel_reason}</p>}
+                  {d.status === "issued" && d.issued_on && <DemandTimeline d={d} />}
+                  {(d.follow_ups ?? []).length > 0 && <details className="text-xs"><summary className="cursor-pointer text-forest-800">Follow-up mails ({d.follow_ups!.length})</summary>
+                    <ul className="mt-1 space-y-0.5">{d.follow_ups!.map((f, i) => <li key={i}>{formatDateTime(f.sent_at)} by {f.by ?? "—"} · {f.days_passed} days passed, {f.days_left >= 0 ? `${f.days_left} days remaining` : `overdue ${-f.days_left} days`}
+                      {" · "}<span className={f.status === "failed" ? "text-danger" : ""}>{f.status === "sent" ? "Sent" : f.status === "failed" ? `Failed: ${f.reason ?? ""}` : f.status === "held" ? "Held (email not set up)" : "Queued"}</span></li>)}</ul></details>}
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {d.can_follow_up && <Button variant="secondary" loading={act.isPending} onClick={() => {
+                    if (window.confirm(`Email ${d.demand_no} follow-up to the customer? It states the demand date, today, ${d.days_passed} days passed and ${d.days_left! >= 0 ? `${d.days_left} days remaining` : `overdue ${-d.days_left!} days`}.`))
+                      act.mutate({ path: `/${d.id}/follow-up` }, { onSuccess: () => toast("Follow-up mail queued; the admins have been told") });
+                  }}><Mail className="size-4" aria-hidden />Send follow-up mail</Button>}
                   <a href={`/demand-letter/${caseId}/${d.id}`} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm ring-1 ring-line hover:bg-forest-50"><FileText className="size-4" aria-hidden />Letter</a>
                   {d.can_submit && <Button loading={act.isPending} disabled={!data.readiness?.ready} onClick={() => act.mutate({ path: `/${d.id}/submit` }, { onSuccess: () => toast(`${d.demand_no} sent for approval`) })}>Submit for approval</Button>}
                   {d.can_approve && <><Button loading={act.isPending} onClick={() => act.mutate({ path: `/${d.id}/approve` }, { onSuccess: () => toast(`${d.demand_no} approved`) })}>Approve</Button>

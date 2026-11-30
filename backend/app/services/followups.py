@@ -97,6 +97,22 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
     }
     sent: set = set()
     crm = await _crm_managers(db)
+    from app.models.user import Role, User
+    from app.services.comms import queue_staff_email
+
+    admin_users = list(
+        await db.scalars(select(User).where(User.is_active.is_(True), User.role == Role.admin))
+    )
+    admins = [u.id for u in admin_users]
+
+    async def to_admins(
+        **kw,
+    ) -> int:  # admins follow every customer's demand timeline: bell and email
+        n = await _send(db, sent, admins, today=today, **kw)
+        if n:
+            queue_staff_email([u.email for u in admin_users], kw["title"], kw["body"])
+        return n
+
     issued = list(await db.scalars(select(Demand).where(Demand.status == DemandStatus.issued)))
     for d in issued:
         case = await db.get(PostSalesCase, d.case_id)
@@ -140,6 +156,12 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
                 link=link,
                 today=today,
             )
+            await to_admins(
+                type="demand_due_soon",
+                title=f"Payment due in 3 days: {name}",
+                body=f"{code} {d.stage_name}: Rs {unpaid:,} due {d.due_date.isoformat()}",
+                link=link,
+            )
         elif days == 0:
             counts["due_today"] += await _send(
                 db,
@@ -150,6 +172,12 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
                 body=f"{code} {d.stage_name}: Rs {unpaid:,}",
                 link=link,
                 today=today,
+            )
+            await to_admins(
+                type="demand_due_today",
+                title=f"Payment due today: {name}",
+                body=f"{code} {d.stage_name}: Rs {unpaid:,}",
+                link=link,
             )
         elif days in OVERDUE_STEPS:
             targets = who + (crm if days >= ESCALATE_FROM else [])
@@ -162,6 +190,12 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
                 body=f"{code} {d.stage_name}: Rs {unpaid:,} was due {d.due_date.isoformat()}",
                 link=link,
                 today=today,
+            )
+            await to_admins(
+                type="demand_overdue",
+                title=f"Overdue {days} day{'s' if days > 1 else ''}: {name}",
+                body=f"{code} {d.stage_name}: Rs {unpaid:,} was due {d.due_date.isoformat()}",
+                link=link,
             )
     # Broken promises (once each) and follow-ups due today
     for fu in await db.scalars(

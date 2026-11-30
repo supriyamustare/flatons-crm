@@ -12,6 +12,7 @@ from app.models.case_document import Approval, CaseDocument, DocCategory, Verifi
 from app.models.channel_partner import ChannelPartner
 from app.models.comms import CommMessage, CommTemplate
 from app.models.demand import Demand, DemandStatus, IssueMethod
+from app.models.demand_followup import DemandFollowUp
 from app.models.floor_plan import FloorPlan
 from app.models.followup import FollowUpChannel, FollowUpOutcome, PaymentFollowUp
 from app.models.funding import FundingPlan
@@ -93,6 +94,7 @@ from app.models.user import Role, User
 from app.models.visit import InterestLevel, SiteVisit, VisitSource, VisitStatus
 
 __all__ = [
+    "DemandFollowUp",
     "UnitFile",
     "FundingPlan",
     "CustomerAccount",
