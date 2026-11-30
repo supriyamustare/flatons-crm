@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.deps import DbSession, require_role
 from app.models.demand import Demand, DemandStatus, IssueMethod
@@ -25,6 +25,13 @@ Viewer = Annotated[User, Depends(require_role(*LEDGER_VIEWERS))]
 Maker = Annotated[User, Depends(require_role(*LEDGER_MAKERS))]
 Checker = Annotated[User, Depends(require_role(*LEDGER_CHECKERS))]
 ISSUERS = (Role.admin, Role.crm_manager, Role.postsales_exec, Role.finance)
+FOLLOW_UP_ROLES = (
+    Role.admin,
+    Role.crm_manager,
+    Role.postsales_exec,
+    Role.finance,
+    Role.finance_approver,
+)
 Issuer = Annotated[User, Depends(require_role(*ISSUERS))]
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -68,6 +75,11 @@ class DemandOut(BaseModel):
     days_left: int | None = (
         None  # issued and not fully paid: days until the due date (negative once overdue)
     )
+    issued_on: date | None = None
+    days_passed: int | None = None  # since it was issued
+    period_days: int | None = None  # issue to due date
+    follow_ups: list[dict] = []
+    can_follow_up: bool = False
     outstanding_now: int
     note: str | None
     cancel_reason: str | None
@@ -124,6 +136,42 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
     users = {u.id: u for u in await db.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
     brief = lambda uid: UserBrief.model_validate(users[uid]) if uid in users else None  # noqa: E731
     codes = {d.id: svc.code(d) for d in rows}
+    from app.models.comms import CommMessage
+    from app.models.demand_followup import DemandFollowUp
+
+    fus = (
+        list(
+            await db.scalars(
+                select(DemandFollowUp)
+                .where(DemandFollowUp.demand_id.in_([d.id for d in rows]))
+                .order_by(DemandFollowUp.id.desc())
+            )
+        )
+        if rows
+        else []
+    )
+    msgs = (
+        {
+            m.id: m
+            for m in await db.scalars(
+                select(CommMessage).where(
+                    CommMessage.id.in_([f.message_id for f in fus if f.message_id])
+                )
+            )
+        }
+        if fus
+        else {}
+    )
+    fu_users = (
+        {
+            u.id: u.full_name
+            for u in await db.scalars(
+                select(User).where(User.id.in_([f.sent_by_id for f in fus if f.sent_by_id]))
+            )
+        }
+        if fus
+        else {}
+    )
     out = []
     for d in rows:
         item = next((i for i in ledger.schedule if i.seq == d.stage_seq), None)
@@ -162,6 +210,26 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
                 approved_by=brief(d.approved_by_id),
                 issued_by=brief(d.issued_by_id),
                 issued_at=d.issued_at,
+                issued_on=d.issued_at.astimezone(IST).date() if d.issued_at else None,
+                days_passed=(t - d.issued_at.astimezone(IST).date()).days if d.issued_at else None,
+                period_days=(d.due_date - d.issued_at.astimezone(IST).date()).days
+                if d.issued_at
+                else None,
+                follow_ups=[
+                    {
+                        "sent_at": f.sent_at,
+                        "by": fu_users.get(f.sent_by_id),
+                        "days_passed": f.days_passed,
+                        "days_left": f.days_left,
+                        "status": msgs[f.message_id].status if f.message_id in msgs else None,
+                        "reason": msgs[f.message_id].reason if f.message_id in msgs else None,
+                    }
+                    for f in fus
+                    if f.demand_id == d.id
+                ],
+                can_follow_up=user.role in FOLLOW_UP_ROLES
+                and d.status == DemandStatus.issued
+                and stage_out > 0,
                 supersedes=codes.get(d.supersedes_id) if d.supersedes_id else None,
                 can_submit=user.role in LEDGER_MAKERS and d.status == DemandStatus.draft,
                 can_approve=user.role in LEDGER_CHECKERS
@@ -473,3 +541,142 @@ async def letter(case_id: int, did: int, request: Request, user: Viewer, db: DbS
         "cancel_reason": d.cancel_reason,
         "version": d.version,
     }
+
+
+@router.post("/{did}/follow-up")
+async def follow_up(
+    case_id: int, did: int, request: Request, user: Viewer, db: DbSession
+) -> DemandsOut:
+    """Email the customer a reminder about an issued, unpaid demand: the demand date, today, days passed and days left.
+    The admins and the case owner are told (bell and email)."""
+    from app.models.comms import CommTemplate
+    from app.models.demand_followup import DemandFollowUp
+    from app.models.payment import Receipt
+    from app.services import comms
+    from app.services.notifications import notify
+
+    if user.role not in FOLLOW_UP_ROLES:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Post-sales, CRM managers or finance send follow-ups"
+        )
+    case = await _case(db, case_id)
+    d = await db.get(Demand, did)
+    if d is None or d.case_id != case.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Demand not found")
+    if d.status != DemandStatus.issued or d.issued_at is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Only an issued demand can be followed up"
+        )
+    ledger = await _ledger(db, case_id)
+    receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
+    item = next((i for i in ledger.schedule if i.seq == d.stage_seq), None)
+    outstanding = (
+        max(
+            0,
+            item.amount
+            + item.gst
+            - payments.position(ledger, receipts)["paid_by_stage"].get(d.stage_seq, 0),
+        )
+        if item
+        else 0
+    )
+    if outstanding <= 0:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "This demand is fully paid")
+    if not await db.scalar(
+        select(CommTemplate.id).where(
+            CommTemplate.event == "demand_follow_up", CommTemplate.status == "approved"
+        )
+    ):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Approve the \u201cDemand follow-up\u201d email template under Communications first",
+        )
+    t = today()
+    issued_on = d.issued_at.astimezone(IST).date()
+    passed, left = (t - issued_on).days, (d.due_date - t).days
+    status_text = (
+        f"{left} day{'s' if left != 1 else ''} remaining"
+        if left > 0
+        else "due today"
+        if left == 0
+        else f"overdue by {-left} day{'s' if left != -1 else ''}"
+    )
+    n = (
+        await db.scalar(
+            select(func.count()).select_from(DemandFollowUp).where(DemandFollowUp.demand_id == d.id)
+        )
+        or 0
+    )
+    msgs = await comms.emit(
+        db,
+        "demand_follow_up",
+        case,
+        {
+            "stage": d.stage_name,
+            "amount": outstanding,
+            "demand_date": issued_on.strftime("%d %b %Y"),
+            "today": t.strftime("%d %b %Y"),
+            "days_passed": passed,
+            "days_status": status_text,
+            "due_date": d.due_date.strftime("%d %b %Y"),
+        },
+        f"{d.id}:fu{n + 1}",
+    )
+    m = next((x for x in msgs if x.channel == "email"), None)
+    if m is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "The follow-up couldn't be prepared"
+        )
+    if m.status == "skipped":
+        await db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Not sent: {m.reason}")
+    db.add(
+        DemandFollowUp(
+            demand_id=d.id, sent_by_id=user.id, days_passed=passed, days_left=left, message_id=m.id
+        )
+    )
+    code = svc.code(d)
+    name = case.booking.customer_name or case.booking.lead.name
+    title = f"Follow-up sent: {name}, {code}"
+    body = f"{d.stage_name}: demanded {issued_on:%d %b %Y}, {passed} days passed, {status_text} (due {d.due_date:%d %b %Y}). Rs {outstanding:,} outstanding. Sent by {user.full_name}."
+    admins = list(
+        await db.scalars(select(User).where(User.is_active.is_(True), User.role == Role.admin))
+    )
+    people = {u.id: u for u in admins}
+    if case.owner_id and case.owner_id not in people:
+        owner = await db.get(User, case.owner_id)
+        if owner and owner.is_active:
+            people[owner.id] = owner
+    for uid in people:
+        if uid != user.id:
+            notify(
+                db,
+                user_id=uid,
+                type="demand_follow_up",
+                title=title,
+                body=body,
+                link=f"/post-sales/{case.id}?tab=demands",
+            )
+    cases.event(
+        db,
+        case,
+        "demand_follow_up",
+        user,
+        {"demand": code, "days_passed": passed, "days_left": left},
+    )
+    log_audit(
+        db,
+        action="demand.follow_up",
+        entity_type="demand",
+        entity_id=d.id,
+        actor=user,
+        details={"days_passed": passed, "days_left": left},
+        request=request,
+    )
+    await db.commit()
+    comms.queue_staff_email(
+        [u.email for u in people.values() if u.id != user.id],
+        title,
+        body + f"\n\nOpen the case: /post-sales/{case.id}?tab=demands",
+    )
+    return await summary(db, case, user)

@@ -42,6 +42,8 @@ async def test_reminders_open_their_tab(login_as, db, case):
     await run_reminders(db, d.due_date + timedelta(days=1))
     await run_reminders(db, TODAY)
     await db.commit()
-    assert await links(db, "demand_overdue") == [f"/post-sales/{case}?tab=demands"]
+    assert set(await links(db, "demand_overdue")) == {
+        f"/post-sales/{case}?tab=demands"
+    }  # owner and admins: all open the demand tab
     assert await links(db, "payment_follow_up_due") == [f"/post-sales/{case}?tab=followups"]
     assert await links(db, "loan_follow_up_due") == [f"/post-sales/{case}?tab=loan"]

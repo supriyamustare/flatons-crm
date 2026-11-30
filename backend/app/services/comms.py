@@ -60,6 +60,21 @@ EVENTS: dict[str, dict] = {
         "email": "Dear {customer},\n\nA payment of Rs {amount} for the {stage} stage of unit {unit} is due by {due_date}. Your demand letter will be shared with you securely by your relationship executive.\n\nRef {case_code}.\n{company}",
         "sms": "Dear {customer}, payment of Rs {amount} for {stage} (unit {unit}, {project}) is due by {due_date}. Ref {case_code}. -{company}",
     },
+    "demand_follow_up": {
+        "label": "Demand follow-up (sent by staff)",
+        "fields": [
+            "stage",
+            "amount",
+            "demand_date",
+            "today",
+            "days_passed",
+            "days_status",
+            "due_date",
+        ],
+        "channels": ["email"],
+        "subject": "Reminder: payment for {stage}, unit {unit}",
+        "email": "Dear {customer},\n\nThis is a reminder about the payment demand for the {stage} stage of unit {unit} at {project}.\n\nDemand date: {demand_date}\nToday: {today}\nDays since the demand: {days_passed}\nDue date: {due_date} ({days_status})\nAmount due: Rs {amount}\n\nPlease ignore this if you have already paid, and share the payment reference with your relationship executive.\n\nRef {case_code}.\n{company}",
+    },
     "payment_due_soon": {
         "label": "Payment approaching its due date",
         "fields": ["stage", "amount", "due_date"],
@@ -310,3 +325,19 @@ async def dispatch(db, at: datetime | None = None, senders: dict | None = None) 
                 )
                 counts["retry"] += 1
     return counts
+
+
+def queue_staff_email(to: list[str], subject: str, body: str) -> None:
+    """Email staff (admins, owners) through the background worker, so a screen never waits on the mail server.
+    Staff emails are not part of a customer's communication history."""
+    to = sorted({t for t in to if t})
+    if not to:
+        return
+    try:
+        from app.tasks.celery_app import celery_app
+
+        celery_app.send_task("comms.staff_email", args=[to, subject, body])
+    except Exception:  # noqa: BLE001 - the in-app notification still goes; the mail is best-effort
+        import logging
+
+        logging.getLogger(__name__).warning("Couldn't queue a staff email: %s", subject)

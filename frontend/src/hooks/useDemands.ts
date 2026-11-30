@@ -6,7 +6,9 @@ export type DemandStatus = "draft" | "pending_approval" | "approved" | "issued" 
 export type IssueMethod = "email" | "hand" | "courier" | "whatsapp" | "other";
 export interface Demand {
   id: number; demand_no: string; version: number; stage_seq: number; stage_name: string; stage_amount: number; previous_dues: number; total_due: number;
-  demanded_on: string; due_date: string; status: DemandStatus; payment: string; outstanding_now: number; days_left?: number | null; note: string | null; cancel_reason: string | null;
+  demanded_on: string; due_date: string; status: DemandStatus; payment: string; outstanding_now: number; days_left?: number | null;
+  issued_on?: string | null; days_passed?: number | null; period_days?: number | null; can_follow_up?: boolean;
+  follow_ups?: { sent_at: string; by: string | null; days_passed: number; days_left: number; status: string | null; reason: string | null }[]; note: string | null; cancel_reason: string | null;
   issue_method: IssueMethod | null; prepared_by: UserBrief | null; submitted_by: UserBrief | null; approved_by: UserBrief | null; issued_by: UserBrief | null;
   issued_at: string | null; supersedes: string | null; can_submit: boolean; can_approve: boolean; can_issue: boolean; can_cancel: boolean;
 }

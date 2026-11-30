@@ -30,3 +30,20 @@ def run() -> dict:
     if any(counts.values()):
         logger.info("Customer messages: %s", counts)
     return counts
+
+
+@celery_app.task(name="comms.staff_email")
+def staff_email(to: list[str], subject: str, body: str) -> int:
+    """Send a staff email now (skipped quietly while email isn't set up)."""
+    from app.services import comms as c
+
+    if c.channel_ready("email"):
+        return 0
+    sent = 0
+    for addr in to:
+        try:
+            c.SENDERS["email"](addr, subject, body)
+            sent += 1
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Staff email to %s failed: %s", addr, exc)
+    return sent

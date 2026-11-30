@@ -317,6 +317,18 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
   or one unit type. A unit's panel shows the plans for its floor and its type, or the project-wide plans if there
   are none more specific.
 
+## Demand follow-up mails and timeline
+
+- Demands tab: each issued demand shows its timeline (demand date -> today -> due date, a progress bar, days passed and
+  days remaining or overdue). "Send follow-up mail" (post-sales, CRM managers, finance, admins) emails the customer the
+  demand date, today, days passed, days remaining or overdue, the stage, amount and due date, using the "Demand
+  follow-up" template (`demand_follow_up`; a starting draft is installed and must be approved under Communications).
+  Refused for unissued or fully paid demands, or when the customer has no email or consent (nothing is recorded then).
+  Each follow-up is kept (`demand_followups`) and listed under the demand with its delivery status.
+- Admins and the case owner get a bell notification and an email for every follow-up sent. Admins also get the daily
+  demand reminders (due in 3 days, due today, overdue), by bell and email. Staff emails go through the background
+  worker (`comms.staff_email`) and are not part of a customer's communication history.
+
 ## Ledger: paid and balance per charge
 
 - Ledger tab: payments are deducted from the agreement cost. The Balances box opens with Agreement cost | Paid |

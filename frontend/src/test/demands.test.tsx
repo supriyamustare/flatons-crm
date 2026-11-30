@@ -138,3 +138,42 @@ describe("demand countdown", () => {
     expect(screen.queryByText(/DMD-00004 ·/)).not.toBeInTheDocument();
   });
 });
+
+describe("demand timeline and follow-up mails", () => {
+  const issuedD = (over: Partial<Demand>): Demand => ({ ...draft, id: 1, demand_no: "DMD-00001", status: "issued", payment: "unpaid", issued_on: "2026-11-20", due_date: "2026-12-05",
+    days_passed: 5, period_days: 15, days_left: 10, can_follow_up: true, follow_ups: [], ...over });
+
+  it("shows the demand date to today, days passed and remaining", async () => {
+    mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": { ...ready, demands: [issuedD({})] } } });
+    renderApp("/post-sales/4?tab=demands");
+    const tl = await screen.findByLabelText("Demand timeline");
+    expect(tl).toHaveTextContent("Demand date 2026-11-20"); expect(tl).toHaveTextContent("Due 2026-12-05");
+    expect(tl).toHaveTextContent("5 days passed · 10 days remaining");
+    expect(within(tl).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "5");
+  });
+
+  it("shows overdue days", async () => {
+    mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": { ...ready, demands: [issuedD({ days_passed: 18, days_left: -3 })] } } });
+    renderApp("/post-sales/4?tab=demands");
+    expect(await screen.findByLabelText("Demand timeline")).toHaveTextContent("18 days passed · overdue 3 days");
+  });
+
+  it("sends a follow-up mail after confirming, and lists it", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const sent = { ...ready, demands: [issuedD({ follow_ups: [{ sent_at: "2026-11-25T05:00:00Z", by: "Pooja Test", days_passed: 5, days_left: 10, status: "queued", reason: null }] })] };
+    const { post } = mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": { ...ready, demands: [issuedD({})] } },
+      post: { "/post-sales/cases/4/demands/1/follow-up": sent } });
+    renderApp("/post-sales/4?tab=demands");
+    await userEvent.click(await screen.findByRole("button", { name: "Send follow-up mail" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/demands/1/follow-up", undefined));
+    await userEvent.click(await screen.findByText("Follow-up mails (1)"));
+    expect(screen.getByText(/by Pooja Test · 5 days passed, 10 days remaining/)).toBeInTheDocument();
+  });
+
+  it("no follow-up button when it isn't allowed", async () => {
+    mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": { ...ready, demands: [issuedD({ can_follow_up: false })] } } });
+    renderApp("/post-sales/4?tab=demands");
+    await screen.findByLabelText("Demand timeline");
+    expect(screen.queryByRole("button", { name: "Send follow-up mail" })).not.toBeInTheDocument();
+  });
+});
