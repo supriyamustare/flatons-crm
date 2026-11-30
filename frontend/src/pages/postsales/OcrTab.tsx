@@ -44,7 +44,7 @@ export function OcrTab({ caseId }: { caseId: number }) {
       </dl>}
       {s.charges?.length > 0 && <section aria-label="Charges" className="overflow-x-auto rounded-xl bg-white p-4 ring-1 ring-line">
         <h3 className="mb-1 font-semibold">Charges</h3>
-        <p className="mb-2 text-xs text-muted">What’s been paid against each charge (confirmed receipts). Stage payments come off the base price and GST.</p>
+        <p className="mb-2 text-xs text-muted">What’s been paid against each charge (confirmed receipts). Payments are deducted from the agreement cost first (base price, then parking and other items); GST only once the agreement cost is fully paid.</p>
         <ChargesTable charges={s.charges} />
       </section>}
       {s.stages.length > 0 && <section aria-label="Own share and loan share by stage" className="overflow-x-auto rounded-xl bg-white p-4 ring-1 ring-line">

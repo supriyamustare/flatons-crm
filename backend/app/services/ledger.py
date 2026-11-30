@@ -80,6 +80,9 @@ class Balances(BaseModel):
     other_charges: int
     unapplied: int = 0  # received but not yet matched to a stage or charge (an advance)
     pending_confirmation: int = 0  # recorded receipts waiting for a finance approver
+    agreement_value: int = 0  # the agreement cost
+    agreement_paid: int = 0  # stage payments, deducted from the agreement cost
+    agreement_balance: int = 0
 
 
 def totals(ledger: Ledger) -> Totals:
@@ -126,7 +129,14 @@ def balances(
             paid_by_stage[i.seq], left = take, left - take
     unpaid = {i.seq: max(0, i.amount + i.gst - paid_by_stage.get(i.seq, 0)) for i in stages}
     applied = sum(min(paid_by_stage.get(i.seq, 0), i.amount + i.gst) for i in stages) + paid_other
+    stage_paid = sum(min(paid_by_stage.get(i.seq, 0), i.amount + i.gst) for i in stages)
+    agreement_paid = min(
+        stage_paid, t.agreement_value
+    )  # payments are deducted from the agreement cost
     return Balances(
+        agreement_value=t.agreement_value,
+        agreement_paid=agreement_paid,
+        agreement_balance=t.agreement_value - agreement_paid,
         received=received,
         received_own=received_own,
         loan_disbursed=loan_disbursed,
@@ -186,19 +196,18 @@ def paid_breakdown(
 ) -> tuple[dict[int, int], dict[int, int]]:
     """How much of each charge and each payment stage has been paid (confirmed receipts).
 
-    Stage payments are split into their base and GST parts in each stage's own proportion. The base part is taken off
-    the base price first, then the other agreement items (parking, floor rise, ...) in ledger order; the GST part off
-    GST. Stamp duty, registration, legal and the other charges take the payments matched to them.
-    Returns ({charge id: paid}, {stage seq: paid})."""
+    Stage payments are deducted from the agreement cost: the base price first, then the other agreement items
+    (parking, floor rise, ...) in ledger order. Only once the agreement cost is fully paid does the rest go to GST.
+    Stamp duty, registration, legal and the other charges take the payments matched to them.
+    Returns ({charge id: paid}, {stage seq: paid}).
+    """
     stage_paid: dict[int, int] = {}
     base_paid = gst_paid = 0
     for i in ledger.schedule:
         total = i.amount + i.gst
         p = min(int(paid_by_stage.get(i.seq, 0)), total) if total > 0 else 0
         stage_paid[i.seq] = p
-        g = round(p * i.gst / total) if total else 0
-        gst_paid += g
-        base_paid += p - g
+        base_paid += p
     charge_paid: dict[int, int] = {}
     agreement = sorted(
         [c for c in ledger.charges if c.head in AGREEMENT_HEADS and c.amount > 0],
@@ -208,6 +217,7 @@ def paid_breakdown(
         take = min(base_paid, c.amount)
         charge_paid[c.id] = take
         base_paid -= take
+    gst_paid = base_paid  # whatever is left after the agreement cost is fully paid
     head_left = {k: int(v) for k, v in paid_by_head.items()}
     for c in ledger.charges:
         if c.id in charge_paid:

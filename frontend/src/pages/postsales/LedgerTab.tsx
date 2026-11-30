@@ -20,6 +20,11 @@ function Balances({ l }: { l: Ledger }) {
   ];
   return (
     <section aria-label="Balances" className="rounded-xl bg-white p-4 ring-1 ring-line">
+      <dl aria-label="Agreement cost" className="mb-4 grid grid-cols-3 gap-2 rounded-lg bg-forest-900 p-3 text-white">
+        {([["Agreement cost", b.agreement_value ?? t.agreement_value], ["Paid", b.agreement_paid ?? 0], ["Balance", b.agreement_balance ?? t.agreement_value]] as const)
+          .map(([k, v]) => <div key={k}><dt className="text-xs text-white/70">{k}</dt><dd className="text-lg font-semibold tabular-nums">{inr(v)}</dd></div>)}
+        <p className="col-span-3 text-xs text-white/70">Payments are deducted from the agreement cost. GST, stamp duty and the other charges are shown separately below.</p>
+      </dl>
       <p className="mb-3 text-sm text-muted">Total payable <b className="text-ink">{inr(t.total_payable)}</b> · received <b className="text-ink">{inr(b.received)}</b>
         <span className="block text-xs">Only confirmed receipts count{b.pending_confirmation ? `; ${inr(b.pending_confirmation)} is waiting for confirmation` : ""}{b.unapplied ? `; ${inr(b.unapplied)} is an advance not yet matched` : ""}.</span></p>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">

@@ -1,8 +1,9 @@
 import { AGREEMENT, OTHER, STATUTORY, inr } from "../../hooks/useLedger";
 import type { Charge, ChargeHead } from "../../hooks/useLedger";
 
-/** Each charge with what's been paid (confirmed receipts) and the balance. Stage payments come off the base price
- *  (then other agreement items) and GST; stamp duty, registration and the rest take the payments matched to them. */
+/** Each charge with what's been paid (confirmed receipts) and the balance. Stage payments are deducted from the
+ *  agreement cost (base price first, then other agreement items), GST only after; stamp duty, registration and the
+ *  rest take the payments matched to them. */
 export function ChargesTable({ charges, gstPct }: { charges: Charge[]; gstPct?: number }) {
   const groups: [string, ChargeHead[]][] = [["Agreement value", AGREEMENT], [gstPct !== undefined ? `GST (${gstPct}%)` : "GST", ["gst"]], ["Statutory", STATUTORY], ["Other charges", OTHER]];
   const sum = (rows: Charge[], k: "amount" | "paid" | "balance") => rows.reduce((a, c) => a + (k === "amount" ? c.amount : (c[k] ?? (k === "balance" ? c.amount : 0))), 0);

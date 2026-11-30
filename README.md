@@ -319,11 +319,12 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
 
 ## Ledger: paid and balance per charge
 
-- Ledger tab: the Charges table shows Amount, Paid and Balance for each charge (with group and grand totals), and the
-  Payment schedule shows Paid and Balance for each stage. Only confirmed receipts count. A stage payment is split into
-  its base and GST parts in the stage's own proportion; the base part comes off the base price first, then the other
-  agreement items (parking, floor rise, ...), the GST part off GST; stamp duty, registration and the other charges take
-  the payments matched to them (`ledger.paid_breakdown`, shared by the Ledger and OCR tabs).
+- Ledger tab: payments are deducted from the agreement cost. The Balances box opens with Agreement cost | Paid |
+  Balance (`agreement_value`, `agreement_paid`, `agreement_balance`). The Charges table shows Amount, Paid and Balance
+  for each charge: stage payments come off the base price first, then the other agreement items (parking, floor rise,
+  ...), and only once the agreement cost is fully paid does anything go to GST; stamp duty, registration and the other
+  charges take the payments matched to them (`ledger.paid_breakdown`, shared by the Ledger and OCR tabs). The Payment
+  schedule shows Paid and Balance per stage. Only confirmed receipts count.
 - OCR tab: the same Charges table (paid and balance).
 
 ## Lead 30-day window and demand due dates

@@ -24,12 +24,18 @@ async def test_payments_come_off_the_base_price_and_gst_not_the_total(login_as, 
     assert (
         booking["paid"] == PAID and booking["balance"] == booking["amount"] + booking["gst"] - PAID
     )
-    gst_part = round(PAID * booking["gst"] / (booking["amount"] + booking["gst"]))
     h = by_head(led)
-    assert h["base_price"]["paid"] == PAID - gst_part and h["base_price"]["balance"] == h[
-        "base_price"
-    ]["amount"] - (PAID - gst_part)
-    assert h["gst"]["paid"] == gst_part
+    assert (
+        h["base_price"]["paid"] == PAID
+        and h["base_price"]["balance"] == h["base_price"]["amount"] - PAID
+    )  # all of it off the agreement cost
+    assert h["gst"]["paid"] == 0  # GST only once the agreement cost is fully paid
+    b = led["balances"]
+    assert (b["agreement_value"], b["agreement_paid"], b["agreement_balance"]) == (
+        led["totals"]["agreement_value"],
+        PAID,
+        led["totals"]["agreement_value"] - PAID,
+    )
     assert h["stamp_duty"]["paid"] == 0 and h["stamp_duty"]["balance"] == h["stamp_duty"]["amount"]
     assert sum(c["paid"] for c in led["charges"]) == PAID  # every rupee received is shown once
     for c in led["charges"]:
@@ -61,3 +67,29 @@ async def test_the_ocr_tab_shows_the_same_charges(login_as, case):
     assert [(c["head"], c["amount"], c["paid"], c["balance"]) for c in ocr["charges"]] == [
         (c["head"], c["amount"], c["paid"], c["balance"]) for c in led["charges"]
     ]
+
+
+def test_gst_only_after_the_agreement_cost_is_paid():
+    from types import SimpleNamespace as N
+
+    from app.models.ledger import ChargeHead
+    from app.services.ledger import paid_breakdown
+
+    led = N(
+        charges=[
+            N(id=1, head=ChargeHead.base_price, amount=900),
+            N(id=2, head=ChargeHead.parking, amount=100),
+            N(id=3, head=ChargeHead.gst, amount=10),
+            N(id=4, head=ChargeHead.stamp_duty, amount=60),
+        ],
+        schedule=[N(seq=1, amount=500, gst=5), N(seq=2, amount=500, gst=5)],
+    )
+    c, st = paid_breakdown(led, {1: 505, 2: 300}, {})
+    assert (c[1], c[2], c[3], c[4]) == (805, 0, 0, 0)  # 805 paid: all off the base price
+    c, st = paid_breakdown(led, {1: 505, 2: 505}, {ChargeHead.stamp_duty: 60})
+    assert (c[1], c[2], c[3], c[4]) == (
+        900,
+        100,
+        10,
+        60,
+    )  # base, then parking, then GST; stamp duty its own
