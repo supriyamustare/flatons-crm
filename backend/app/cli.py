@@ -80,7 +80,7 @@ def main() -> None:
     p = sub.add_parser("remove-demo", help="Remove all demo data")
     p.add_argument("--allow-production", action="store_true")
     sub.add_parser(
-        "load-projects", help="Create Habitat and Optimids from app/data/projects_seed.json"
+        "load-projects", help="Create Habitat and Optima Heights from app/data/projects_seed.json"
     )
     args = parser.parse_args()
 

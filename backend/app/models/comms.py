@@ -94,6 +94,10 @@ class CommMessage(Base):
     send_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dedupe_key: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    attachment_path: Mapped[str | None] = mapped_column(
+        String(255)
+    )  # "<folder>/<name>" under FILE_STORAGE_PATH
+    attachment_name: Mapped[str | None] = mapped_column(String(150))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

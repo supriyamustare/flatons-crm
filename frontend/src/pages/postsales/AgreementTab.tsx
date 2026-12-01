@@ -8,6 +8,8 @@ import { STEPS, useAgreement, useAgreementAction } from "../../hooks/useAgreemen
 import type { Agreement } from "../../hooks/useAgreement";
 import { inr } from "../../hooks/useLedger";
 import { errorMessage, formatDateTime } from "../../lib/api";
+import { useAgreementDoc } from "../../hooks/useAgreementDoc";
+import { AgreementWordDoc } from "./AgreementWordDoc";
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -89,6 +91,7 @@ function RegistrationDetails({ a, caseId, canEdit }: { a: Agreement; caseId: num
 }
 
 export function AgreementTab({ caseId }: { caseId: number }) {
+  const wordDoc = useAgreementDoc(caseId);
   const q = useAgreement(caseId); const act = useAgreementAction(caseId); const toast = useToast(); const me = useCurrentUser();
   const [dlg, setDlg] = useState<null | "changes" | "share" | "register" | "cancel" | "final">(null);
   const [reason, setReason] = useState(""); const [method, setMethod] = useState("email"); const [file, setFile] = useState<File | null>(null);
@@ -100,6 +103,7 @@ export function AgreementTab({ caseId }: { caseId: number }) {
   const stepIdx = a ? Math.max(0, STEPS.findIndex(([k]) => k === (a.status === "changes_requested" ? "drafted" : a.status))) : -1;
   return (
     <section role="tabpanel" aria-label="Agreement" className="space-y-4">
+      <AgreementWordDoc caseId={caseId} />
       {act.isError && <Alert>{errorMessage(act.error)}</Alert>}
       {!a ? (<>
         <Checklist title="Ready to start the agreement?" items={conditions} />
@@ -111,7 +115,7 @@ export function AgreementTab({ caseId }: { caseId: number }) {
             <p className="font-semibold">{a.agreement_no} {a.status === "completed" ? <Badge tone="neutral">Released to customer</Badge> : a.status === "changes_requested" ? <Badge tone="gold">Changes requested</Badge> : null}
               {a.version > 0 && <span className="font-normal text-muted"> · draft version {a.version}</span>}</p>
             <div className="flex flex-wrap gap-2">
-              {a.draft && <a href={`/agreement-draft/${caseId}`} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm ring-1 ring-line hover:bg-forest-50"><FileText className="size-4" aria-hidden />View draft</a>}
+              {a.draft && !wordDoc.data?.template_available && <a href={`/agreement-draft/${caseId}`} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm ring-1 ring-line hover:bg-forest-50"><FileText className="size-4" aria-hidden />View draft</a>}
               {can.cancel && <Button variant="ghost" onClick={() => setDlg("cancel")}>Cancel agreement…</Button>}
             </div>
           </div>

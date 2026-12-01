@@ -19,6 +19,7 @@ const CallsPage = lazy(() => import("./pages/CallsPage").then((m) => ({ default:
 const ChannelPartnersPage = lazy(() => import("./pages/ChannelPartnersPage").then((m) => ({ default: m.ChannelPartnersPage })));
 const ChannelPartnerDetailPage = lazy(() => import("./pages/ChannelPartnersPage").then((m) => ({ default: m.ChannelPartnerDetailPage })));
 const DemandLetterPage = lazy(() => import("./pages/postsales/DemandLetterPage").then((m) => ({ default: m.DemandLetterPage })));
+const AgreementEditorPage = lazy(() => import("./pages/postsales/AgreementEditorPage").then((m) => ({ default: m.AgreementEditorPage })));
 const AgreementDraftPage = lazy(() => import("./pages/postsales/AgreementDraftPage").then((m) => ({ default: m.AgreementDraftPage })));
 const ServicePage = lazy(() => import("./pages/service/ServicePage").then((m) => ({ default: m.ServicePage })));
 const ServiceSettingsPage = lazy(() => import("./pages/service/ServiceSettingsPage").then((m) => ({ default: m.ServiceSettingsPage })));
@@ -74,6 +75,7 @@ export function AppRoutes() {
         <Route path="cancellation-letter/:caseId" element={<CancellationLetterPage />} />
         <Route path="inspection-report/:caseId/:inspectionId" element={<InspectionReportPage />} />
         <Route path="agreement-draft/:caseId" element={<AgreementDraftPage />} />
+        <Route path="agreement-editor/:caseId" element={<AgreementEditorPage />} />
         <Route path="demand-letter/:caseId/:demandId" element={<DemandLetterPage />} />
         <Route element={<AppLayout />}>
           <Route index element={<DashboardPage />} />

@@ -7,7 +7,7 @@ import { renderApp } from "./render";
 
 beforeEach(() => vi.restoreAllMocks());
 
-const options = { projects: [{ id: 1, name: "Habitat" }, { id: 2, name: "Optimids" }], buildings: [{ id: 5, name: "Tower A", project_id: 1 }], owners: [{ id: 3, name: "Pooja Test" }], not_available: {} };
+const options = { projects: [{ id: 1, name: "Habitat" }, { id: 2, name: "Optima Heights" }], buildings: [{ id: 5, name: "Tower A", project_id: 1 }], owners: [{ id: 3, name: "Pooja Test" }], not_available: {} };
 const dash = { as_of: "2026-11-23", headline: { active_accounts: 12, agreements_pending: 4, overdue_receivables: 450_000, open_tickets: 7 },
   money: { consideration: 38_000_000, outstanding: 21_000_000, collected: 4_200_000, awaiting_confirmation: 120_000, collection_efficiency_pct: 92.5 },
   exceptions: [{ key: "overdue", label: "Customers with overdue payments", count: 3, amount: 450_000, report: "finance#ageing" },

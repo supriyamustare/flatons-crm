@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
     aftersales,
+    agreement_doc,
     agreements,
     appointments,
     auth,
@@ -122,4 +123,6 @@ app.include_router(aftersales.router, prefix="/api")
 app.include_router(mis.router, prefix="/api")
 app.include_router(comms.router, prefix="/api")
 app.include_router(portal.router, prefix="/api")
+app.include_router(agreement_doc.router, prefix="/api")
+app.include_router(agreement_doc.files_router, prefix="/api")
 app.include_router(leads.router, prefix="/api")

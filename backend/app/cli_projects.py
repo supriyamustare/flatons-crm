@@ -1,4 +1,4 @@
-"""Load the real projects (Habitat, Optimids) from app/data/projects_seed.json.
+"""Load the real projects (Habitat, Optima Heights) from app/data/projects_seed.json.
 
 Safe to run again: it creates what's missing and fills only empty fields. It never changes a unit's
 price, a booked or held unit, or anything an admin has already entered."""
