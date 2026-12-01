@@ -287,7 +287,7 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
 
 - **Real projects:** `python -m app.cli load-projects` creates **Habitat** (Avnee Estates, Kharadi, Pune; 214 units
   from the Kharadi area statement: 14 shops and 200 co-living/convention rooms, carpet and saleable (lease) areas;
-  3.5% commission; the cost sheet template from the developer's PRINT sheet) and **Optimids** (no data yet). The data
+  3.5% commission; the cost sheet template from the developer's PRINT sheet) and **Optima Heights** (no data yet). The data
   is in `backend/app/data/projects_seed.json`. Safe to run again: it only adds what's missing and never changes
   prices, held or booked units, or anything already entered.
 - **Price and area** on each unit: admins and managers enter carpet area, saleable area and rate per sq ft; the price
@@ -316,6 +316,25 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
   only to signed-in staff) are uploaded on the project page by admins and managers, for the whole project, one floor,
   or one unit type. A unit's panel shows the plans for its floor and its type, or the project-wide plans if there
   are none more specific.
+
+## Agreement as a Word document (ONLYOFFICE)
+
+- Agreement tab -> "Agreement (Word document)": Create draft from template (the project's Word template filled with the
+  customer's details), Open in Word editor (ONLYOFFICE, in the browser), Save (every save is a new version in
+  `agreement_docs`; nothing is overwritten), Send to customer (emails the latest version as a Word attachment through the
+  notification engine, using the "Agreement draft sent" template, which must be approved under Communications).
+  Post-sales, CRM managers, legal and admins edit and send; others view.
+- Templates: `backend/app/agreement_templates/<project-slug>.docx` (+ `.json` with the payment percentages). Optima
+  Heights' template is the F Building draft: its 41 mail-merge fields (allottees, flat, floor, areas, price and price in
+  words) and the payment schedule amounts are filled from the CRM; occupation, balcony area and maintenance are left
+  as ______ to complete in the editor. A second allottee block appears only when there is a co-applicant.
+- The editor fetches and saves files server to server through signed, time-limited links (`/api/agreement-doc-files`),
+  and every editor request is signed with `ONLYOFFICE_JWT_SECRET`.
+- Server setup (one time): run ONLYOFFICE Document Server in Docker on localhost:8085 with JWT enabled, proxy
+  `/onlyoffice/` to it (see `nginx/flatons-crm.conf`), and set `ONLYOFFICE_URL` (browser address, e.g.
+  `http://35.207.197.25/onlyoffice`), `ONLYOFFICE_INTERNAL_URL` (`http://127.0.0.1:8085`), `ONLYOFFICE_JWT_SECRET` (the
+  same secret as the container) and `CRM_INTERNAL_URL` (how the container reaches the CRM: `http://172.17.0.1`).
+- The project Optimids was renamed Optima Heights.
 
 ## Demand follow-up mails and timeline
 

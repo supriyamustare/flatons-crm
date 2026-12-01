@@ -7,7 +7,7 @@ import { PortalApp, papi } from "../portal/PortalApp";
 beforeEach(() => { vi.restoreAllMocks(); });
 
 const me = (units = 1) => ({ email: "anita@example.com", name: "Anita Desai",
-  units: [{ case_id: 4, project: "Habitat", tower: "Habitat", unit: "1114", status: "Booked" }, { case_id: 9, project: "Optimids", tower: "A", unit: "302", status: "Booked" }].slice(0, units) });
+  units: [{ case_id: 4, project: "Habitat", tower: "Habitat", unit: "1114", status: "Booked" }, { case_id: 9, project: "Optima Heights", tower: "A", unit: "302", status: "Booked" }].slice(0, units) });
 const dash = { property: { project: "Habitat", tower: "Habitat", unit: "1114", status: "Booked" }, agreement: "Being prepared", next_appointment: null, pending_actions: ["Overdue payment: Rs 3,25,725 for Plinth"],
   payments: { headline: "Overdue payment", total_paid: 322_500, total_consideration: 3_608_171, outstanding: 3_285_671, pending_reconciliation: 0, next_milestone: "1st Slab",
     next_due: { stage: "Plinth", amount: 325_725, due_date: "2026-11-20", status: "Overdue payment" } } };
@@ -70,7 +70,7 @@ describe("customer portal", () => {
     window.history.pushState({}, "", "/portal/4");
     render(<PortalApp />);
     const sw = await screen.findByLabelText("Your unit");
-    expect(within(sw).getAllByRole("option").map((o) => o.textContent)).toEqual(["Habitat · 1114", "Optimids · 302"]);
+    expect(within(sw).getAllByRole("option").map((o) => o.textContent)).toEqual(["Habitat · 1114", "Optima Heights · 302"]);
   });
 
   it("a /portal address opens the portal, not the staff sign-in", async () => {

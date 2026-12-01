@@ -75,6 +75,13 @@ EVENTS: dict[str, dict] = {
         "subject": "Reminder: payment for {stage}, unit {unit}",
         "email": "Dear {customer},\n\nThis is a reminder about the payment demand for the {stage} stage of unit {unit} at {project}.\n\nDemand date: {demand_date}\nToday: {today}\nDays since the demand: {days_passed}\nDue date: {due_date} ({days_status})\nAmount due: Rs {amount}\n\nPlease ignore this if you have already paid, and share the payment reference with your relationship executive.\n\nRef {case_code}.\n{company}",
     },
+    "agreement_draft_sent": {
+        "label": "Agreement draft sent (Word file attached)",
+        "fields": [],
+        "channels": ["email"],
+        "subject": "{project} unit {unit}: draft agreement for your review",
+        "email": "Dear {customer},\n\nPlease find attached the draft agreement for unit {unit} at {project} for your review. Please share any comments or corrections with your relationship executive.\n\nRef {case_code}.\n{company}",
+    },
     "payment_due_soon": {
         "label": "Payment approaching its due date",
         "fields": ["stage", "amount", "due_date"],
@@ -175,7 +182,14 @@ def money(n) -> str:
     return ",".join([*parts, tail]) if parts else tail
 
 
-async def emit(db, event: str, case: PostSalesCase, ctx: dict, ref: str | int) -> list[CommMessage]:
+async def emit(
+    db,
+    event: str,
+    case: PostSalesCase,
+    ctx: dict,
+    ref: str | int,
+    attachment: tuple[str, str] | None = None,
+) -> list[CommMessage]:
     """Queue the customer messages for an event. Safe to call twice for the same ref: duplicates are ignored."""
     project_id = case.booking.project_id
     tpls = list(
@@ -246,6 +260,8 @@ async def emit(db, event: str, case: PostSalesCase, ctx: dict, ref: str | int) -
             reason=reason,
             send_after=now() + timedelta(minutes=t.delay_minutes),
             dedupe_key=f"{event}:{ref}:{ch}:{t.id}"[:200],
+            attachment_path=attachment[0] if attachment and ch == "email" else None,
+            attachment_name=attachment[1] if attachment and ch == "email" else None,
         )
         try:
             async with db.begin_nested():
@@ -269,11 +285,32 @@ def channel_ready(channel: str) -> str | None:
     return f"{channel.upper() if channel == 'sms' else 'WhatsApp'} provider isn't chosen yet"
 
 
-def _send_email(to: str, subject: str, body: str) -> None:
+def attachment_file(stored: str):
+    """The file behind a message attachment ("<folder>/<name>" under FILE_STORAGE_PATH), never outside it."""
+    from pathlib import Path
+
+    root = Path(get_settings().file_storage_path).resolve()
+    p = (root / stored).resolve()
+    if root not in p.parents:
+        raise ValueError("Invalid attachment")
+    return p
+
+
+def _send_email(
+    to: str, subject: str, body: str, attachment: tuple[str, str] | None = None
+) -> None:
     s = get_settings()
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = s.smtp_from, to, subject or "(no subject)"
     msg.set_content(body)
+    if attachment:
+        data = attachment_file(attachment[0]).read_bytes()
+        msg.add_attachment(
+            data,
+            maintype="application",
+            subtype="vnd.openxmlformats-officedocument.wordprocessingml.document",
+            filename=attachment[1],
+        )
     with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=20) as smtp:
         if s.smtp_tls:
             smtp.starttls()
@@ -308,7 +345,16 @@ async def dispatch(db, at: datetime | None = None, senders: dict | None = None) 
             m.status, m.reason = "held", blocked
             continue
         try:
-            await asyncio.to_thread(senders[m.channel], m.recipient, m.subject, m.body)
+            if m.attachment_path:
+                await asyncio.to_thread(
+                    senders[m.channel],
+                    m.recipient,
+                    m.subject,
+                    m.body,
+                    attachment=(m.attachment_path, m.attachment_name),
+                )
+            else:
+                await asyncio.to_thread(senders[m.channel], m.recipient, m.subject, m.body)
             m.status, m.sent_at, m.reason = "sent", at, None
             m.attempts += 1
             counts["sent"] += 1

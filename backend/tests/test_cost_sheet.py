@@ -80,7 +80,7 @@ def test_registration_is_capped_and_stamp_duty_rounds_up():
     )
 
 
-async def test_loader_creates_habitat_and_optimids_and_is_safe_to_rerun(db):
+async def test_loader_creates_habitat_and_optima_heights_and_is_safe_to_rerun(db):
     first = await load_projects(db)
     await db.commit()
     assert first == {
@@ -116,7 +116,9 @@ async def test_loader_creates_habitat_and_optimids_and_is_safe_to_rerun(db):
     }
     assert float((await db.get(Unit, room.id)).rate_psf) == 15_000
     assert (
-        await db.scalar(select(func.count()).select_from(Project).where(Project.name == "Optimids"))
+        await db.scalar(
+            select(func.count()).select_from(Project).where(Project.name == "Optima Heights")
+        )
         == 1
     )
 
