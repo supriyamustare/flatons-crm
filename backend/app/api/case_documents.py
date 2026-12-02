@@ -487,3 +487,125 @@ async def download(did: int, request: Request, user: Staff, db: DbSession) -> Fi
             "Cache-Control": "private, no-store",
         },
     )
+
+
+# ------------------------------------------------------------------ Handover tab: send documents, parking
+class SendIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    to: str  # "customer" or "bank"
+
+
+def _senders():
+    from app.models.user import Role
+
+    return (Role.admin, Role.crm_manager, Role.postsales_exec, Role.finance, Role.legal)
+
+
+@router.post("/documents/{did}/send")
+async def send_document(
+    did: int, body: SendIn, request: Request, user: Staff, db: DbSession
+) -> dict:
+    """Email a document from the customer's folder to the customer, or to their bank's relationship manager."""
+    from app.models.comms import CommTemplate
+    from app.models.loan import Loan
+    from app.services import comms
+
+    if user.role not in _senders():
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Post-sales, CRM managers, finance or legal send documents"
+        )
+    if body.to not in ("customer", "bank"):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Send to the customer or the bank"
+        )
+    d = await _doc(db, did, user)
+    if d.approval in (Approval.withdrawn, Approval.rejected):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "A withdrawn or rejected document can't be sent"
+        )
+    case = await db.get(PostSalesCase, d.case_id)
+    event = "document_shared" if body.to == "customer" else "document_to_bank"
+    if not await db.scalar(
+        select(CommTemplate.id).where(
+            CommTemplate.event == event, CommTemplate.status == "approved"
+        )
+    ):
+        label = comms.EVENTS[event]["label"]
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Approve the “{label}” email template under Communications first",
+        )
+    ctx, to = {"document": d.title}, None
+    if body.to == "bank":
+        loan = await db.scalar(
+            select(Loan).where(Loan.case_id == case.id, Loan.closed_at.is_(None))
+        )
+        if loan is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "There's no home loan recorded for this customer (Loan tab)",
+            )
+        if not loan.rm_email:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Add the bank relationship manager's email on the Loan tab first",
+            )
+        ctx |= {"lender": loan.lender, "rm_name": loan.rm_name or "Sir/Madam"}
+        to = (loan.rm_email, f"{loan.rm_name or loan.lender} ({loan.lender})")
+    import time
+
+    msgs = await comms.emit(
+        db,
+        event,
+        case,
+        ctx,
+        f"{d.id}:{body.to}:{time.time_ns()}",
+        attachment=(f"{FOLDER}/{d.file_path}", d.file_name),
+        to=to,
+    )
+    m = next((x for x in msgs if x.channel == "email"), None)
+    if m is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The email couldn't be prepared")
+    if m.status == "skipped":
+        await db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Not sent: {m.reason}")
+    cases.event(
+        db,
+        case,
+        "document_sent",
+        user,
+        {"document": f"DOC-{d.id:05d}", "to": body.to, "email": m.recipient},
+    )
+    log_audit(
+        db,
+        action="document.sent",
+        entity_type="case_document",
+        entity_id=d.id,
+        actor=user,
+        details={"to": body.to, "email": m.recipient},
+        request=request,
+    )
+    await db.commit()
+    return {"message": f"{d.title} queued for {m.recipient}", "to": m.recipient}
+
+
+@router.get("/cases/{case_id}/parking")
+async def parking(case_id: int, _: Staff, db: DbSession) -> dict:
+    """The customer's parking: number and cost from the flat's cost sheet (the ledger's parking charge once it exists)."""
+    from app.api.cost_sheets import build
+    from app.models.inventory import Unit
+    from app.models.ledger import ChargeHead, Ledger
+
+    case = await db.get(PostSalesCase, case_id)
+    if case is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Case not found")
+    sheet = await build(db, await db.get(Unit, case.booking.unit_id))
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
+    in_ledger = (
+        sum(c.amount for c in ledger.charges if c.head == ChargeHead.parking) if ledger else None
+    )
+    return {
+        "parking_no": sheet.parking_no,
+        "parking_cost": in_ledger if in_ledger is not None else sheet.parking_charges,
+        "source": "ledger" if in_ledger is not None else "cost sheet",
+    }

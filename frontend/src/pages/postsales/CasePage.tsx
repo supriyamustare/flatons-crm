@@ -18,6 +18,7 @@ import { FollowUpsTab } from "./FollowUpsTab";
 import { DocumentsTab } from "./DocumentsTab";
 import { AgreementTab } from "./AgreementTab";
 import { LoanTab } from "./LoanTab";
+import { CustomerBankDocuments, ParkingInfo } from "./HandoverExtras";
 import { OcrTab } from "./OcrTab";
 import { AppointmentsTab } from "./AppointmentsTab";
 import { ServiceTab } from "./ServiceTab";
@@ -371,7 +372,7 @@ export function CasePage() {
             className={cx("min-h-11 flex-1 rounded-lg px-3 text-sm whitespace-nowrap", tab === k ? "bg-forest-900 text-white" : "hover:bg-forest-50")}>{l}</button>
         ))}
       </div>
-      {tab === "handover" && <Handover c={c} act={act} />}
+      {tab === "handover" && <><Handover c={c} act={act} /><ParkingInfo caseId={c.id} /><CustomerBankDocuments caseId={c.id} /></>}
       {tab === "customer" && <Customer key={c.profile?.legal_name ?? ""} c={c} act={act} />}
       {tab === "kyc" && <Kyc c={c} act={act} />}
       {tab === "ledger" && <LedgerTab caseId={c.id} />}

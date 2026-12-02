@@ -317,6 +317,18 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
   or one unit type. A unit's panel shows the plans for its floor and its type, or the project-wide plans if there
   are none more specific.
 
+## Handover tab: customer & bank documents, parking
+
+- Customer & bank documents: the case's documents in folders 01 Booking, 02 KYC, 03 Agreements, 05 Payments and
+  06 Home Loan & Bank (withdrawn and rejected ones hidden), each opening the file; Upload (folder, name, file; the
+  folder's usual upload roles); Send to customer / Send to bank (post-sales, CRM managers, finance, legal, admins).
+  Sending emails the file as an attachment through the notification engine: to the customer with the "Document sent
+  to the customer (attached)" template and their consent rules; to the bank relationship manager on the Loan tab with
+  the "Document sent to the customer's bank (attached)" template (`comms.emit(..., to=(email, name))`; kept in the
+  customer's communication history). Both templates are installed as drafts and must be approved.
+- Parking: parking no. and cost of the customer's flat (`/post-sales/cases/{id}/parking`): the ledger's parking charge
+  once the ledger exists, otherwise the flat's cost sheet.
+
 ## Agreement as a Word document (ONLYOFFICE)
 
 - Agreement tab -> "Agreement (Word document)": Create draft from template (the project's Word template filled with the

@@ -8,6 +8,7 @@ A message for a channel that isn't set up is HELD (not lost) and goes out once i
 """
 
 import asyncio
+import mimetypes
 import re
 import smtplib
 from datetime import UTC, datetime, timedelta
@@ -81,6 +82,20 @@ EVENTS: dict[str, dict] = {
         "channels": ["email"],
         "subject": "{project} unit {unit}: agreement for your review",
         "email": "Dear {customer},\n\nPlease find attached the agreement for unit {unit} at {project} for your review. Please share any comments or corrections with your relationship executive.\n\nRef {case_code}.\n{company}",
+    },
+    "document_shared": {
+        "label": "Document sent to the customer (attached)",
+        "fields": ["document"],
+        "channels": ["email"],
+        "subject": "{project} unit {unit}: {document}",
+        "email": "Dear {customer},\n\nPlease find attached {document} for unit {unit} at {project}. Please contact your relationship executive if you have any questions.\n\nRef {case_code}.\n{company}",
+    },
+    "document_to_bank": {
+        "label": "Document sent to the customer's bank (attached)",
+        "fields": ["document", "lender", "rm_name"],
+        "channels": ["email"],
+        "subject": "{customer}, unit {unit} at {project}: {document}",
+        "email": "Dear {rm_name},\n\nPlease find attached {document} for our customer {customer}, unit {unit} at {project}, for the home loan with {lender}.\n\nRef {case_code}.\n{company}",
     },
     "payment_due_soon": {
         "label": "Payment approaching its due date",
@@ -189,8 +204,11 @@ async def emit(
     ctx: dict,
     ref: str | int,
     attachment: tuple[str, str] | None = None,
+    to: tuple[str | None, str | None] | None = None,
 ) -> list[CommMessage]:
-    """Queue the customer messages for an event. Safe to call twice for the same ref: duplicates are ignored."""
+    """Queue the customer messages for an event. Safe to call twice for the same ref: duplicates are ignored.
+    `to` = (email, name) sends to someone other than the customer (e.g. the bank), by email only; the customer's
+    consent rules don't apply to them, and the message is still kept in the customer's history."""
     project_id = case.booking.project_id
     tpls = list(
         await db.scalars(
@@ -231,7 +249,13 @@ async def emit(
     for ch, t in chosen.items():
         status, reason = "queued", None
         recipient = (profile.email if ch == "email" else profile.mobile) if profile else None
-        if profile is None or profile.consent_electronic_at is None:
+        if to is not None:
+            if ch != "email":
+                continue
+            recipient = to[0]
+            if not recipient:
+                status, reason = "skipped", "No email address for the recipient"
+        elif profile is None or profile.consent_electronic_at is None:
             status, reason = (
                 "skipped",
                 "No consent to electronic communication on file: send by letter",
@@ -253,7 +277,7 @@ async def emit(
             template_version=t.version,
             channel=ch,
             recipient=recipient,
-            recipient_name=name,
+            recipient_name=(to[1] or recipient) if to is not None else name,
             subject=subj,
             body=body,
             status=status,
@@ -307,10 +331,12 @@ def _send_email(
         data = attachment_file(attachment[0]).read_bytes()
         msg.add_attachment(
             data,
-            maintype="application",
-            subtype="pdf"
-            if attachment[1].lower().endswith(".pdf")
-            else "vnd.openxmlformats-officedocument.wordprocessingml.document",
+            maintype=(mimetypes.guess_type(attachment[1])[0] or "application/octet-stream").split(
+                "/"
+            )[0],
+            subtype=(mimetypes.guess_type(attachment[1])[0] or "application/octet-stream").split(
+                "/"
+            )[1],
             filename=attachment[1],
         )
     with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=20) as smtp:
