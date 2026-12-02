@@ -81,7 +81,25 @@ async def test_the_draft_is_filled_for_the_customer(login_as, db, optima):
     ).status_code == 403
 
 
-async def test_no_template_no_draft(login_as, case):
+async def test_every_project_gets_the_draft_with_its_own_name(login_as, db, case):
+    from app.models.inventory import Building
+
+    pse, _ = await login_as(Role.postsales_exec)
+    await profile(db, case)
+    s = (await pse.post(f"/api/post-sales/cases/{case}/agreement-doc/create", json={})).json()
+    assert s["template_available"] and s["versions"][0]["version"] == 1
+    c = await db.get(PostSalesCase, case)
+    b = await db.get(Building, c.booking.unit.building_id) if c.booking.unit.building_id else None
+    xml = text_of(svc.path_of((await db.scalar(select(AgreementDoc))).file_path).read_bytes())
+    assert (
+        c.booking.project.name.upper() in xml and "OPTIMA" not in xml
+    )  # this project's name, not Optima Heights'
+    if b:
+        assert f"\u201c{b.name}\u201d" in xml or b.name in xml
+
+
+async def test_a_clear_message_when_there_is_no_draft_at_all(login_as, case, monkeypatch, tmp_path):
+    monkeypatch.setattr(svc, "TEMPLATES", tmp_path)
     pse, _ = await login_as(Role.postsales_exec)
     r = await pse.post(f"/api/post-sales/cases/{case}/agreement-doc/create", json={})
     assert r.status_code == 422 and "no agreement template" in r.text
