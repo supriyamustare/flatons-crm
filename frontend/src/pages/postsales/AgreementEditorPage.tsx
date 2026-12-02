@@ -38,20 +38,29 @@ export function AgreementEditorPage() {
     }).catch((e) => setLoadErr(e.message));
     return () => { gone = true; editor.current?.destroyEditor?.(); };
   }, [cfg.data]);
-  const latest = doc.data?.versions[0]?.version ?? 0;
-  useEffect(() => { if (waiting && latest > waiting) { setWaiting(null); setSaved(true); toast(`Saved as version ${latest}`); } }, [latest, waiting, toast]);
-  useEffect(() => { if (!waiting) return; const t = setTimeout(() => setWaiting(null), 30_000); return () => clearTimeout(t); }, [waiting]);
+  const top = doc.data?.versions[0];
+  const latest = top?.version ?? 0;
+  const pdfReady = !!top?.pdf_url;
+  // a save is finished once the new version exists and its PDF has been made (or failed)
+  useEffect(() => {
+    if (waiting && latest > waiting && (top?.pdf_url || top?.pdf_error)) {
+      setWaiting(null); setSaved(true);
+      toast(top?.pdf_url ? `Saved as version ${latest}, PDF ready` : `Saved as version ${latest}, but the PDF failed`);
+    }
+  }, [latest, waiting, top, toast]);
+  useEffect(() => { if (!waiting) return; const t = setTimeout(() => setWaiting(null), 60_000); return () => clearTimeout(t); }, [waiting]);
   const canEdit = doc.data?.can_edit;
   return (
     <div className="flex h-screen flex-col">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-white px-4 py-2">
         <Link to={`/post-sales/${caseId}?tab=agreement`} className="inline-flex items-center gap-1 text-sm text-forest-800"><ArrowLeft className="size-4" aria-hidden />Back to the case</Link>
-        <p className="text-sm font-medium">Agreement{latest ? ` · version ${latest}` : ""}{waiting ? " · saving…" : ""}</p>
+        <p className="text-sm font-medium">Agreement{latest ? ` · version ${latest}` : ""}{waiting ? " · saving and making the PDF…" : ""}</p>
         {canEdit && <span className="flex gap-2">
           <Button loading={act.isPending && !waiting} disabled={!!waiting || !cfg.data} onClick={() => act.mutate({ path: "/save" }, {
             onSuccess: (d) => { if (d.message?.startsWith("No changes")) { toast(d.message); setSaved(true); } else setWaiting(latest); } })}><Save className="size-4" aria-hidden />Save</Button>
-          <Button variant="secondary" disabled={!savedThisSession || !!waiting} title={savedThisSession ? undefined : "Save first"} onClick={() => {
-            if (window.confirm(`Email version ${latest} of the agreement to the customer as a Word file?`)) act.mutate({ path: "/send" }, { onSuccess: (d) => toast(d.message ?? "Sent") });
+          {top?.pdf_url && <a href={top.pdf_url} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm ring-1 ring-line hover:bg-forest-50">View PDF</a>}
+          <Button variant="secondary" disabled={!savedThisSession || !!waiting || !pdfReady} title={!savedThisSession ? "Save first" : !pdfReady ? "The PDF isn’t ready" : undefined} onClick={() => {
+            if (window.confirm(`Email version ${latest} of the agreement to the customer as a PDF?`)) act.mutate({ path: "/send" }, { onSuccess: (d) => toast(d.message ?? "Sent") });
           }}><Mail className="size-4" aria-hidden />Send to customer</Button>
         </span>}
       </header>

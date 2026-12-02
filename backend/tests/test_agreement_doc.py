@@ -202,11 +202,22 @@ async def test_editor_needs_the_server_settings(login_as, optima):
     assert r.status_code == 503 and "isn't set up" in r.text
 
 
-async def test_send_emails_the_word_file(login_as, db, optima, monkeypatch):
-    pse, _ = await login_as(Role.postsales_exec)
-    await pse.post(f"/api/post-sales/cases/{optima}/agreement-doc/create", json={})
-    r = await pse.post(f"/api/post-sales/cases/{optima}/agreement-doc/send")
-    assert r.status_code == 422 and "Agreement draft sent" in r.text
+PDF = b"%PDF-1.7 agreement"
+
+
+@pytest.fixture
+def pdfs(monkeypatch, editor_on):
+    made = []
+
+    async def fake_convert(d):
+        made.append(d.version)
+        return PDF + str(d.version).encode()
+
+    monkeypatch.setattr(api, "convert", fake_convert)
+    return made
+
+
+async def approve_email(db, login_as):
     admin, _ = await login_as(Role.admin)
     tid = await db.scalar(
         select(CommTemplate.id).where(CommTemplate.event == "agreement_draft_sent")
@@ -228,6 +239,72 @@ async def test_send_emails_the_word_file(login_as, db, optima, monkeypatch):
             select(CommTemplate.id).where(CommTemplate.event == "agreement_draft_sent")
         )
     await admin.post(f"/api/comms/templates/{tid}/approve")
+
+
+async def test_each_saved_version_gets_a_pdf(login_as, db, optima, monkeypatch, pdfs):
+    pse, me = await login_as(Role.postsales_exec)
+    s = (await pse.post(f"/api/post-sales/cases/{optima}/agreement-doc/create", json={})).json()
+    assert pdfs == [1] and s["versions"][0]["pdf_url"] and s["can_send"]
+    r = await pse.get(s["versions"][0]["pdf_url"])
+    assert (
+        r.status_code == 200
+        and r.content == PDF + b"1"
+        and r.headers["content-type"] == "application/pdf"
+    )
+    cfg = (await pse.get(f"/api/post-sales/cases/{optima}/agreement-doc/editor")).json()["config"]
+    raw = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+    async def fake_fetch(url):
+        return b"PK edited"
+
+    monkeypatch.setattr(api, "fetch", fake_fetch)
+    cb = cfg["editorConfig"]["callbackUrl"].replace("http://172.17.0.1", "")
+    await raw.post(
+        cb,
+        json={
+            "token": jwt.encode(
+                {"status": 6, "url": "http://cache.test/f.docx", "users": [str(me.id)]},
+                SECRET,
+                algorithm="HS256",
+            )
+        },
+    )
+    s = (await pse.get(f"/api/post-sales/cases/{optima}/agreement-doc")).json()
+    assert pdfs == [1, 2] and s["versions"][0]["version"] == 2 and s["versions"][0]["pdf_url"]
+
+
+async def test_a_failed_pdf_blocks_sending_until_made_again(
+    login_as, db, optima, monkeypatch, editor_on
+):
+    async def broken(d):
+        raise RuntimeError("conversion error -4")
+
+    monkeypatch.setattr(api, "convert", broken)
+    pse, _ = await login_as(Role.postsales_exec)
+    await approve_email(db, login_as)
+    await profile(db, optima)
+    s = (await pse.post(f"/api/post-sales/cases/{optima}/agreement-doc/create", json={})).json()
+    v = s["versions"][0]
+    assert v["pdf_url"] is None and "conversion error -4" in v["pdf_error"] and not s["can_send"]
+    r = await pse.post(f"/api/post-sales/cases/{optima}/agreement-doc/send")
+    assert r.status_code == 422 and "PDF" in r.text
+
+    async def ok(d):
+        return PDF
+
+    monkeypatch.setattr(api, "convert", ok)
+    s = (await pse.post(f"/api/post-sales/cases/{optima}/agreement-doc/{v['id']}/pdf")).json()
+    assert s["message"] == "PDF ready for version 1" and s["can_send"]
+
+
+async def test_the_customer_gets_only_the_pdf_with_the_agreed_wording(
+    login_as, db, optima, monkeypatch, pdfs
+):
+    pse, _ = await login_as(Role.postsales_exec)
+    await pse.post(f"/api/post-sales/cases/{optima}/agreement-doc/create", json={})
+    r = await pse.post(f"/api/post-sales/cases/{optima}/agreement-doc/send")
+    assert r.status_code == 422 and "Agreement sent (PDF attached)" in r.text
+    await approve_email(db, login_as)
     await profile(db, optima)
     s = (await pse.post(f"/api/post-sales/cases/{optima}/agreement-doc/send")).json()
     assert (
@@ -235,7 +312,17 @@ async def test_send_emails_the_word_file(login_as, db, optima, monkeypatch):
         and s["versions"][0]["sent_to"] == "anita@example.com"
     )
     m = await db.scalar(select(CommMessage).where(CommMessage.event == "agreement_draft_sent"))
-    assert m.attachment_name.endswith("v1.docx") and m.attachment_path.startswith("agreement_docs/")
+    c = await db.get(PostSalesCase, optima)
+    assert m.attachment_name.endswith("v1.pdf") and m.attachment_path.endswith(".pdf")
+    assert m.body.startswith(
+        "Dear Anita Desai,\n\nPlease find attached the agreement for unit "
+        + c.booking.unit.unit_no
+        + " at Optima Heights for your review."
+    )
+    assert (
+        "Please share any comments or corrections with your relationship executive." in m.body
+        and f"Ref PSC-{optima:05d}." in m.body
+    )
     got = []
     s_ = comms.get_settings()
     monkeypatch.setattr(s_, "smtp_host", "smtp.test")
@@ -247,10 +334,40 @@ async def test_send_emails_the_word_file(login_as, db, optima, monkeypatch):
     to, (path, name) = got[0]
     assert (
         to == "anita@example.com"
-        and comms.attachment_file(path).read_bytes()[:2] == b"PK"
-        and name == m.attachment_name
+        and name.endswith(".pdf")
+        and comms.attachment_file(path).read_bytes().startswith(b"%PDF")
     )
     site, _ = await login_as(Role.site)
     assert (
         await site.post(f"/api/post-sales/cases/{optima}/agreement-doc/send")
     ).status_code == 403
+
+
+def test_pdf_attachments_are_sent_as_pdf(tmp_path, monkeypatch):
+    from email.message import EmailMessage
+
+    s_ = comms.get_settings()
+    monkeypatch.setattr(s_, "file_storage_path", str(tmp_path))
+    (tmp_path / "agreement_docs").mkdir()
+    (tmp_path / "agreement_docs" / "x.pdf").write_bytes(PDF)
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *a, **k): ...
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a): ...
+        def starttls(self): ...
+        def login(self, *a): ...
+        def send_message(self, msg: EmailMessage):
+            sent.append(msg)
+
+    monkeypatch.setattr(comms.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(s_, "smtp_host", "smtp.test")
+    monkeypatch.setattr(s_, "smtp_from", "CRM <crm@test>")
+    comms._send_email("a@b.c", "s", "b", attachment=("agreement_docs/x.pdf", "Agreement v1.pdf"))
+    part = next(p for p in sent[0].iter_attachments())
+    assert (
+        part.get_content_type() == "application/pdf" and part.get_filename() == "Agreement v1.pdf"
+    )

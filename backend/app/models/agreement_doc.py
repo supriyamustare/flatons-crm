@@ -45,6 +45,10 @@ class AgreementDoc(Base):
     sent_by_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="SET NULL")
     )
+    pdf_path: Mapped[str | None] = mapped_column(
+        String(255)
+    )  # the PDF of this version (what the customer receives)
+    pdf_error: Mapped[str | None] = mapped_column(String(300))
     message_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("comm_messages.id", ondelete="SET NULL")
     )

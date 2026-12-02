@@ -331,6 +331,10 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
   and the building. Occupation, balcony area and maintenance are left as ______; the land and approval recitals
   (Village Kesnand, Gat Nos., "Phase V") are Optima Heights' and must be corrected in the editor for other projects.
   A second allottee block appears only when there is a co-applicant.
+- Each version also gets a PDF, made by ONLYOFFICE's conversion service when the version is created or saved
+  (`agreement_docs.pdf_path`; a failure is kept in `pdf_error` and "Make PDF" retries). The customer receives only the
+  PDF ("Agreement sent (PDF attached)" email: "Please find attached the agreement for unit ... for your review ...");
+  the Word file stays internal. Send is refused until the latest version's PDF exists.
 - The editor fetches and saves files server to server through signed, time-limited links (`/api/agreement-doc-files`),
   and every editor request is signed with `ONLYOFFICE_JWT_SECRET`.
 - Server setup (one time): run ONLYOFFICE Document Server in Docker on localhost:8085 with JWT enabled, proxy

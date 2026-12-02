@@ -76,11 +76,11 @@ EVENTS: dict[str, dict] = {
         "email": "Dear {customer},\n\nThis is a reminder about the payment demand for the {stage} stage of unit {unit} at {project}.\n\nDemand date: {demand_date}\nToday: {today}\nDays since the demand: {days_passed}\nDue date: {due_date} ({days_status})\nAmount due: Rs {amount}\n\nPlease ignore this if you have already paid, and share the payment reference with your relationship executive.\n\nRef {case_code}.\n{company}",
     },
     "agreement_draft_sent": {
-        "label": "Agreement draft sent (Word file attached)",
+        "label": "Agreement sent (PDF attached)",
         "fields": [],
         "channels": ["email"],
-        "subject": "{project} unit {unit}: draft agreement for your review",
-        "email": "Dear {customer},\n\nPlease find attached the draft agreement for unit {unit} at {project} for your review. Please share any comments or corrections with your relationship executive.\n\nRef {case_code}.\n{company}",
+        "subject": "{project} unit {unit}: agreement for your review",
+        "email": "Dear {customer},\n\nPlease find attached the agreement for unit {unit} at {project} for your review. Please share any comments or corrections with your relationship executive.\n\nRef {case_code}.\n{company}",
     },
     "payment_due_soon": {
         "label": "Payment approaching its due date",
@@ -308,7 +308,9 @@ def _send_email(
         msg.add_attachment(
             data,
             maintype="application",
-            subtype="vnd.openxmlformats-officedocument.wordprocessingml.document",
+            subtype="pdf"
+            if attachment[1].lower().endswith(".pdf")
+            else "vnd.openxmlformats-officedocument.wordprocessingml.document",
             filename=attachment[1],
         )
     with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=20) as smtp:
