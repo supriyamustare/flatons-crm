@@ -549,7 +549,6 @@ async def follow_up(
 ) -> DemandsOut:
     """Email the customer a reminder about an issued, unpaid demand: the demand date, today, days passed and days left.
     The admins and the case owner are told (bell and email)."""
-    from app.models.comms import CommTemplate
     from app.models.demand_followup import DemandFollowUp
     from app.models.payment import Receipt
     from app.services import comms
@@ -582,51 +581,32 @@ async def follow_up(
     )
     if outstanding <= 0:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "This demand is fully paid")
-    if not await db.scalar(
-        select(CommTemplate.id).where(
-            CommTemplate.event == "demand_follow_up", CommTemplate.status == "approved"
-        )
-    ):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Approve the \u201cDemand follow-up\u201d email template under Communications first",
-        )
+    from app.services import demand_followup as dfu
+
     t = today()
-    issued_on = d.issued_at.astimezone(IST).date()
-    passed, left = (t - issued_on).days, (d.due_date - t).days
-    status_text = (
-        f"{left} day{'s' if left != 1 else ''} remaining"
-        if left > 0
-        else "due today"
-        if left == 0
-        else f"overdue by {-left} day{'s' if left != -1 else ''}"
-    )
     n = (
         await db.scalar(
             select(func.count()).select_from(DemandFollowUp).where(DemandFollowUp.demand_id == d.id)
         )
         or 0
     )
-    msgs = await comms.emit(
-        db,
-        "demand_follow_up",
-        case,
-        {
-            "stage": d.stage_name,
-            "amount": outstanding,
-            "demand_date": issued_on.strftime("%d %b %Y"),
-            "today": t.strftime("%d %b %Y"),
-            "days_passed": passed,
-            "days_status": status_text,
-            "due_date": d.due_date.strftime("%d %b %Y"),
-        },
-        f"{d.id}:fu{n + 1}",
-    )
-    m = next((x for x in msgs if x.channel == "email"), None)
+    try:
+        m, facts = await dfu.emit(db, case, d, outstanding, t, f"{d.id}:fu{n + 1}")
+    except dfu.TemplateMissing:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Approve the \u201cDemand follow-up\u201d email template under Communications first",
+        ) from None
     if m is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "The follow-up couldn't be prepared"
         )
+    issued_on, passed, left, status_text = (
+        facts["issued_on"],
+        facts["passed"],
+        facts["left"],
+        facts["status"],
+    )
     if m.status == "skipped":
         await db.rollback()
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Not sent: {m.reason}")
