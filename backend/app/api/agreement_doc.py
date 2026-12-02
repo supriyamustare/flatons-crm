@@ -89,6 +89,44 @@ async def _versions(db, case_id: int) -> list[AgreementDoc]:
     )
 
 
+async def convert(d: AgreementDoc) -> bytes:
+    """Word -> PDF with the ONLYOFFICE conversion service (it fetches the file through a signed link). Replaced in tests."""
+    s = get_settings()
+    payload = {
+        "async": False,
+        "filetype": "docx",
+        "outputtype": "pdf",
+        "key": f"{d.doc_key}-pdf",
+        "title": f"agreement-v{d.version}.docx",
+        "url": f"{s.crm_internal_url.rstrip('/')}/api/agreement-doc-files/{d.id}?t={signed(d.id, 'file')}",
+    }
+    body = {**payload, "token": jwt.encode(payload, s.onlyoffice_jwt_secret, algorithm="HS256")}
+    async with httpx.AsyncClient(timeout=120) as c:
+        r = await c.post(
+            f"{(s.onlyoffice_internal_url or s.onlyoffice_url).rstrip('/')}/ConvertService.ashx",
+            json=body,
+            headers={"Accept": "application/json"},
+        )
+        out = r.json()
+    if out.get("error") or not out.get("endConvert") or not out.get("fileUrl"):
+        raise RuntimeError(f"conversion error {out.get('error', 'unknown')}")
+    return await fetch(out["fileUrl"])
+
+
+async def make_pdf(d: AgreementDoc) -> None:
+    """Create this version's PDF (what the customer receives). On failure the reason is kept and it can be retried."""
+    if editor_problem():
+        d.pdf_error = "The PDF is made by the Word editor, which isn't set up on the server yet"
+        return
+    try:
+        data = await convert(d)
+        if not data.startswith(b"%PDF"):
+            raise RuntimeError("the editor didn't return a PDF")
+        d.pdf_path, d.pdf_error = svc.store(data, "pdf"), None
+    except Exception as exc:  # noqa: BLE001 - kept on the version and shown, with a retry
+        d.pdf_error = f"The PDF couldn't be made ({type(exc).__name__}: {exc})"[:300]
+
+
 def file_name(case: PostSalesCase, d: AgreementDoc) -> str:
     return f"Agreement {cases.code(case)} {case.booking.unit.unit_no} v{d.version}.docx"
 
@@ -106,7 +144,7 @@ async def state(db, case: PostSalesCase, user: User) -> dict:
         "template_available": tpl is not None,
         "editor_problem": editor_problem(),
         "can_edit": user.role in EDITORS,
-        "can_send": user.role in EDITORS and bool(versions),
+        "can_send": user.role in EDITORS and bool(versions) and bool(versions[0].pdf_path),
         "versions": [
             {
                 "id": d.id,
@@ -118,6 +156,10 @@ async def state(db, case: PostSalesCase, user: User) -> dict:
                 "sent_to": d.sent_to,
                 "sent_by": names.get(d.sent_by_id),
                 "url": f"/api/post-sales/cases/{case.id}/agreement-doc/{d.id}/download",
+                "pdf_url": f"/api/post-sales/cases/{case.id}/agreement-doc/{d.id}/pdf"
+                if d.pdf_path
+                else None,
+                "pdf_error": d.pdf_error,
             }
             for d in versions
         ],
@@ -175,6 +217,7 @@ async def create(
     d = await _new_version(
         db, case, await asyncio.to_thread(svc.render, tpl[0], ctx), "template", user.id
     )
+    await make_pdf(d)
     cases.event(
         db, case, "agreement_doc_created", user, {"version": d.version, "again": body.replace}
     )
@@ -303,7 +346,7 @@ async def download(
 
 @router.post("/send")
 async def send(case_id: int, request: Request, user: Viewer, db: DbSession) -> dict:
-    """Email the latest saved version to the customer as a Word attachment."""
+    """Email the latest saved version to the customer as a PDF (the Word file stays internal)."""
     if user.role not in EDITORS:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Post-sales, CRM managers or legal send the agreement"
@@ -321,16 +364,21 @@ async def send(case_id: int, request: Request, user: Viewer, db: DbSession) -> d
     ):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Approve the \u201cAgreement draft sent\u201d email template under Communications first",
+            "Approve the \u201cAgreement sent (PDF attached)\u201d email template under Communications first",
         )
     d = versions[0]
+    if not d.pdf_path:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "The PDF of the latest version isn't ready yet: click \u201cMake PDF\u201d, then send",
+        )
     msgs = await comms.emit(
         db,
         "agreement_draft_sent",
         case,
         {},
         f"{d.id}:{int(time.time())}",
-        attachment=(f"{svc.FOLDER}/{d.file_path}", file_name(case, d)),
+        attachment=(f"{svc.FOLDER}/{d.pdf_path}", file_name(case, d)[:-5] + ".pdf"),
     )
     m = next((x for x in msgs if x.channel == "email"), None)
     if m is None:
@@ -354,6 +402,51 @@ async def send(case_id: int, request: Request, user: Viewer, db: DbSession) -> d
         **await state(db, case, user),
         "message": f"Version {d.version} queued for {m.recipient}",
     }
+
+
+@router.post("/{doc_id}/pdf")
+async def remake_pdf(case_id: int, doc_id: int, user: Viewer, db: DbSession) -> dict:
+    """Make (or make again) a version's PDF."""
+    if user.role not in EDITORS:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only those who prepare the agreement can make its PDF"
+        )
+    case = await _case(db, case_id)
+    d = await db.get(AgreementDoc, doc_id)
+    if d is None or d.case_id != case.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    await make_pdf(d)
+    await db.commit()
+    out = await state(db, case, user)
+    return {**out, "message": d.pdf_error or f"PDF ready for version {d.version}"}
+
+
+@router.get("/{doc_id}/pdf")
+async def download_pdf(
+    case_id: int, doc_id: int, request: Request, user: Viewer, db: DbSession
+) -> FileResponse:
+    case = await _case(db, case_id)
+    d = await db.get(AgreementDoc, doc_id)
+    if d is None or d.case_id != case.id or not d.pdf_path:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    log_audit(
+        db,
+        action="agreement_doc.pdf_downloaded",
+        entity_type="postsales_case",
+        entity_id=case.id,
+        actor=user,
+        details={"version": d.version},
+        request=request,
+    )
+    await db.commit()
+    return FileResponse(
+        svc.path_of(d.pdf_path),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{file_name(case, d)[:-5]}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 # ------------------------------------------------------------------ called by the ONLYOFFICE server, not by browsers
@@ -408,6 +501,10 @@ async def editor_callback(doc_id: int, t: str, request: Request, db: DbSession) 
     users = body.get("users") or []
     by = int(users[0]) if users and str(users[0]).isdigit() else None
     v = await _new_version(db, case, data, "edited", by)
+    await (
+        db.commit()
+    )  # the new version is visible before the PDF is made (the editor fetches it by its link)
+    await make_pdf(v)
     log_audit(
         db,
         action="agreement_doc.saved",

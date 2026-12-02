@@ -204,11 +204,11 @@ def render(template: Path, ctx: dict) -> bytes:
     return out.getvalue()
 
 
-def store(data: bytes) -> str:
+def store(data: bytes, ext: str = "docx") -> str:
     """Save a version's file; returns its stored name."""
     folder = Path(get_settings().file_storage_path) / FOLDER
     folder.mkdir(parents=True, exist_ok=True)
-    name = f"{uuid.uuid4().hex}.docx"
+    name = f"{uuid.uuid4().hex}.{ext}"
     (folder / name).write_bytes(data)
     return name
 
