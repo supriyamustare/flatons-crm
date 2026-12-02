@@ -10,7 +10,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.core.config import get_settings
-from app.models.inventory import Floor
+from app.models.inventory import Building, Floor
 from app.models.ledger import Ledger
 from app.models.postsales import CoApplicant, CustomerProfile, PostSalesCase
 from app.services import ledger as ledger_svc
@@ -109,15 +109,23 @@ def slug(name: str) -> str:
 
 
 def template_for(project_name: str) -> tuple[Path, dict] | None:
-    """The project's Word template: an uploaded one in storage, else the one shipped with the CRM."""
+    """The agreement draft for a project: its own uploaded one, else its own shipped one, else the default draft
+    (default.docx), which every project uses."""
     s = slug(project_name)
-    uploaded = Path(get_settings().file_storage_path) / "agreement_templates" / f"{s}.docx"
-    shipped = TEMPLATES / f"{s}.docx"
-    meta_file = TEMPLATES / f"{s}.json"
-    meta = json.loads(meta_file.read_text()) if meta_file.exists() else {}
-    for p in (uploaded, shipped):
-        if p.exists():
-            return p, meta
+    candidates = [
+        (
+            Path(get_settings().file_storage_path) / "agreement_templates" / f"{s}.docx",
+            TEMPLATES / f"{s}.json",
+        ),
+        (TEMPLATES / f"{s}.docx", TEMPLATES / f"{s}.json"),
+        (TEMPLATES / "default.docx", TEMPLATES / "default.json"),
+    ]
+    for docx, meta_file in candidates:
+        if docx.exists():
+            meta = json.loads(meta_file.read_text()) if meta_file.exists() else {}
+            if not meta and (TEMPLATES / "default.json").exists():
+                meta = json.loads((TEMPLATES / "default.json").read_text())
+            return docx, meta
     return None
 
 
@@ -147,6 +155,7 @@ async def context(db, case: PostSalesCase, meta: dict, today: date) -> dict:
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
     cost = ledger_svc.totals(ledger).agreement_value if ledger else int(b.agreed_price or 0)
     floor = await db.get(Floor, u.floor_id) if u.floor_id else None
+    building = await db.get(Building, u.building_id) if u.building_id else None
     carpet = round(float(u.carpet_sqft) / 10.7639, 2) if u.carpet_sqft else None
     p = profile
     address = (p.correspondence_address or p.permanent_address) if p else None
@@ -168,6 +177,8 @@ async def context(db, case: PostSalesCase, meta: dict, today: date) -> dict:
         "PAN_No1": (first.pan or BLANK) if first else "",
         "Contact_No1": (first.mobile or BLANK) if first else "",
         "E_Mail1": (first.email or BLANK) if first else "",
+        "Project": b.project.name.upper(),
+        "Building": building.name if building else BLANK,
         "Flat_no": u.unit_no,
         "Floor": floor_in_words(floor.number if floor else None),
         "Carpet": f"{carpet:.2f}" if carpet else BLANK,

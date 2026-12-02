@@ -324,10 +324,13 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
   `agreement_docs`; nothing is overwritten), Send to customer (emails the latest version as a Word attachment through the
   notification engine, using the "Agreement draft sent" template, which must be approved under Communications).
   Post-sales, CRM managers, legal and admins edit and send; others view.
-- Templates: `backend/app/agreement_templates/<project-slug>.docx` (+ `.json` with the payment percentages). Optima
-  Heights' template is the F Building draft: its 41 mail-merge fields (allottees, flat, floor, areas, price and price in
-  words) and the payment schedule amounts are filled from the CRM; occupation, balcony area and maintenance are left
-  as ______ to complete in the editor. A second allottee block appears only when there is a co-applicant.
+- Drafts: `backend/app/agreement_templates/default.docx` (the F Building draft) is used for every project; a project can
+  have its own draft as `<project-slug>.docx` (+ `.json` with its payment percentages) shipped here or uploaded to
+  FILE_STORAGE_PATH/agreement_templates. Filled from the CRM: the 41 mail-merge fields (allottees, flat, floor, areas,
+  price and price in words), the payment schedule amounts (from the draft's percentages), the project name (in capitals)
+  and the building. Occupation, balcony area and maintenance are left as ______; the land and approval recitals
+  (Village Kesnand, Gat Nos., "Phase V") are Optima Heights' and must be corrected in the editor for other projects.
+  A second allottee block appears only when there is a co-applicant.
 - The editor fetches and saves files server to server through signed, time-limited links (`/api/agreement-doc-files`),
   and every editor request is signed with `ONLYOFFICE_JWT_SECRET`.
 - Server setup (one time): run ONLYOFFICE Document Server in Docker on localhost:8085 with JWT enabled, proxy
