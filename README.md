@@ -351,6 +351,11 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
   follow-up" template (`demand_follow_up`; a starting draft is installed and must be approved under Communications).
   Refused for unissued or fully paid demands, or when the customer has no email or consent (nothing is recorded then).
   Each follow-up is kept (`demand_followups`) and listed under the demand with its delivery status.
+- The follow-up mail is also sent automatically by the daily job (`demand_followup.auto`) on the demand's timeline:
+  3 days before the due date, on the due date, and 1, 7, 15 and 30 days overdue, while money is outstanding; once
+  per day (deduplicated), only with an approved "Demand follow-up" template and the customer's consent. It replaces
+  the older "payment due soon" mail that day. The day's reminder to admins and the owner (bell and email) says whether
+  the mail went, and why not. Automatic follow-ups appear in the demand's history as "sent automatically".
 - Admins and the case owner get a bell notification and an email for every follow-up sent. Admins also get the daily
   demand reminders (due in 3 days, due today, overdue), by bell and email. Staff emails go through the background
   worker (`comms.staff_email`) and are not part of a customer's communication history.

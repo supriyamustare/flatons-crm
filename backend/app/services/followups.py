@@ -136,34 +136,41 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
             f"DMD-{d.id:05d}",
         )
         days = (today - d.due_date).days
+        from app.services import demand_followup as dfu
+
+        note = await dfu.auto(db, case, d, unpaid, today) if days in dfu.AUTO_DAYS else None
+        extra = f" {note}" if note else ""
         if days == -3:
             from app.services import comms
 
-            await comms.emit(
-                db,
-                "payment_due_soon",
-                case,
-                {
-                    "stage": d.stage_name,
-                    "amount": unpaid,
-                    "due_date": d.due_date.strftime("%d %b %Y"),
-                },
-                f"{d.id}:due3",
-            )
+            if not (note or "").startswith("Follow-up mail sent"):  # one customer email that day
+                await comms.emit(
+                    db,
+                    "payment_due_soon",
+                    case,
+                    {
+                        "stage": d.stage_name,
+                        "amount": unpaid,
+                        "due_date": d.due_date.strftime("%d %b %Y"),
+                    },
+                    f"{d.id}:due3",
+                )
             counts["due_soon"] += await _send(
                 db,
                 sent,
                 who,
                 type="demand_due_soon",
                 title=f"Payment due in 3 days: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)} due {d.due_date.isoformat()}",
+                body=f"{code} {d.stage_name}: Rs {money(unpaid)} due {d.due_date.isoformat()}"
+                + extra,
                 link=link,
                 today=today,
             )
             await to_admins(
                 type="demand_due_soon",
                 title=f"Payment due in 3 days: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)} due {d.due_date.isoformat()}",
+                body=f"{code} {d.stage_name}: Rs {money(unpaid)} due {d.due_date.isoformat()}"
+                + extra,
                 link=link,
             )
         elif days == 0:
@@ -173,14 +180,14 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
                 who,
                 type="demand_due_today",
                 title=f"Payment due today: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)}",
+                body=f"{code} {d.stage_name}: Rs {money(unpaid)}" + extra,
                 link=link,
                 today=today,
             )
             await to_admins(
                 type="demand_due_today",
                 title=f"Payment due today: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)}",
+                body=f"{code} {d.stage_name}: Rs {money(unpaid)}" + extra,
                 link=link,
             )
         elif days in OVERDUE_STEPS:
@@ -191,14 +198,16 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
                 targets,
                 type="demand_overdue",
                 title=f"Overdue {days} day{'s' if days > 1 else ''}: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)} was due {d.due_date.isoformat()}",
+                body=f"{code} {d.stage_name}: Rs {money(unpaid)} was due {d.due_date.isoformat()}"
+                + extra,
                 link=link,
                 today=today,
             )
             await to_admins(
                 type="demand_overdue",
                 title=f"Overdue {days} day{'s' if days > 1 else ''}: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)} was due {d.due_date.isoformat()}",
+                body=f"{code} {d.stage_name}: Rs {money(unpaid)} was due {d.due_date.isoformat()}"
+                + extra,
                 link=link,
             )
     # Broken promises (once each) and follow-ups due today

@@ -74,7 +74,7 @@ export function DemandsTab({ caseId }: { caseId: number }) {
                   {d.cancel_reason && <p className="text-xs text-danger">Cancelled: {d.cancel_reason}</p>}
                   {d.status === "issued" && d.issued_on && <DemandTimeline d={d} />}
                   {(d.follow_ups ?? []).length > 0 && <details className="text-xs"><summary className="cursor-pointer text-forest-800">Follow-up mails ({d.follow_ups!.length})</summary>
-                    <ul className="mt-1 space-y-0.5">{d.follow_ups!.map((f, i) => <li key={i}>{formatDateTime(f.sent_at)} by {f.by ?? "—"} · {f.days_passed} days passed, {f.days_left >= 0 ? `${f.days_left} days remaining` : `overdue ${-f.days_left} days`}
+                    <ul className="mt-1 space-y-0.5">{d.follow_ups!.map((f, i) => <li key={i}>{formatDateTime(f.sent_at)} {f.by ? `by ${f.by}` : "sent automatically"} · {f.days_passed} days passed, {f.days_left >= 0 ? `${f.days_left} days remaining` : `overdue ${-f.days_left} days`}
                       {" · "}<span className={f.status === "failed" ? "text-danger" : ""}>{f.status === "sent" ? "Sent" : f.status === "failed" ? `Failed: ${f.reason ?? ""}` : f.status === "held" ? "Held (email not set up)" : "Queued"}</span></li>)}</ul></details>}
                 </div>
                 <div className="flex flex-wrap gap-2">
