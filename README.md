@@ -85,6 +85,16 @@ npm run typecheck
 npm test
 ```
 
+## Collections (all customers, slab-wise)
+
+Left menu → **Collections** (just under Dashboard). One table of every post-sales customer across all projects:
+customer, project · unit, booking date, agreement date (registered date, else signed date, else its status),
+then for each payment slab the amount **demanded** and **paid**, and totals for demanded, paid, dues and overdue.
+A slab counts as demanded once its demand date has come; amounts past their due date and unpaid show in red.
+Filter by project or search by name, unit or case code; **Export CSV** downloads the whole table (audit-logged).
+Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
+API: `GET /api/collections`, `GET /api/collections/export`. No database change.
+
 ## Leads (Sprint 2)
 
 - Lead IDs look like `LEAD-20261022-0001`, numbered per day in India time.

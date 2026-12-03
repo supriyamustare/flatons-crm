@@ -18,6 +18,7 @@ from app.api import (
     cancellations,
     case_documents,
     channel_partners,
+    collections,
     comms,
     cost_sheets,
     dashboard,
@@ -121,6 +122,7 @@ app.include_router(possession.evidence_router, prefix="/api")
 app.include_router(cancellations.router, prefix="/api")
 app.include_router(aftersales.router, prefix="/api")
 app.include_router(mis.router, prefix="/api")
+app.include_router(collections.router, prefix="/api")
 app.include_router(comms.router, prefix="/api")
 app.include_router(portal.router, prefix="/api")
 app.include_router(agreement_doc.router, prefix="/api")

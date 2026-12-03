@@ -1,5 +1,5 @@
 import {
-  BadgeIndianRupee, BarChart3, Building2, CalendarCheck, CalendarDays, LifeBuoy, ClipboardCheck, Columns3, Contact, Handshake, Inbox, LayoutDashboard, Mail, MapPin, Megaphone, Phone, PlugZap, UserRound, Users, type LucideIcon,
+  BadgeIndianRupee, BarChart3, Building2, CalendarCheck, CalendarDays, LifeBuoy, ClipboardCheck, Columns3, Contact, Handshake, IndianRupee, Inbox, LayoutDashboard, Mail, MapPin, Megaphone, Phone, PlugZap, UserRound, Users, type LucideIcon,
 } from "lucide-react";
 import type { Role } from "./types";
 import { LEAD_READERS, POSTSALES_ROLES } from "./types";
@@ -22,6 +22,7 @@ const SALES: Role[] = ["admin", "manager", "executive"];
 // New modules are added here as each sprint ships.
 export const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, mobile: true },
+  { to: "/collections", label: "Collections", icon: IndianRupee, roles: ["admin", "management", "crm_manager", "postsales_exec", "finance", "finance_approver", "auditor"] },
   { to: "/post-sales", label: "Post-sales", icon: ClipboardCheck, roles: POSTSALES_ROLES, mobile: POSTSALES_ROLES.filter((r) => r !== "admin") },
   { to: "/calendar", label: "Calendar", icon: CalendarDays, roles: [...POSTSALES_ROLES, "manager", "executive"], mobile: POSTSALES_ROLES.filter((r) => r !== "admin") },
   { to: "/service", label: "Service", icon: LifeBuoy, roles: POSTSALES_ROLES },
