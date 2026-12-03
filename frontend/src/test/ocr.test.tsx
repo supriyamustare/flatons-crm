@@ -22,7 +22,7 @@ const base: LoanState = { loan, history: [], stage: "disbursement_awaited", stag
   disbursements: [{ id: 9, request_no: "DR-1", request_date: "2026-11-10", for_stage: "Plinth", expected_amount: 1_000_000, expected_date: "2026-11-15", status: "awaited",
     delay_reason: "Bank's technical visit pending", actual_date: null, actual_amount: null, utr: null, state: "disbursement_awaited", delayed: true, receipt_no: null, receipt_status: null }],
   ledger_loan: 0, warnings: ["The ledger's loan is Rs 0 but Rs 2,500,000 is sanctioned; update the ledger's funding"], owners: [], can_edit: true, can_record_funds: true };
-const ocr = (over: Record<string, unknown> = {}) => ({ plan: { own_amount: 400_000, note: "10% own", status: "draft", entered_by: "Pooja", approved_by: null, approved_at: null, history: [] },
+const ocr = (over: Record<string, unknown> = {}) => ({ ocr: 757_250, agreement_cost: 3_257_250, own_total: 790_475, source: "set manually", plan: { own_amount: 400_000, note: "10% own", status: "draft", entered_by: "Pooja", approved_by: null, approved_at: null, history: [] },
   total_payable: 3_523_050, charges_own: 265_800, loan_needed: 2_857_250, sanctioned: 2_500_000, lender: "HDFC Bank", shortfall: 357_250, own_required: 757_250,
   received_own: 322_500, pending_own: 0, remaining_own: 434_750, own_due_now: 3_225, own_overdue: 0,
   stages: [{ stage: "Booking", amount: 325_725, own_part: 325_725, loan_part: 0, due_date: "2026-11-26", demanded: true, own_outstanding: 3_225, overdue: false },
@@ -36,8 +36,8 @@ describe("OCR and the sanction letter", () => {
     renderApp("/post-sales/4?tab=ocr");
     const panel = await screen.findByRole("tabpanel", { name: "OCR" });
     expect(panel).toHaveTextContent("must pay the Rs 357,250 difference");
-    const funding = within(panel).getByText("Loan needed").closest("dl")!;
-    expect(funding).toHaveTextContent("Loan needed₹ 28,57,250"); expect(funding).toHaveTextContent("Shortfall to pay from own funds₹ 3,57,250");
+    const funding = within(panel).getByText("Loan (agreement cost − OCR)").closest("dl")!;
+    expect(funding).toHaveTextContent("Loan (agreement cost − OCR)₹ 28,57,250"); expect(funding).toHaveTextContent("Shortfall to pay from own funds₹ 3,57,250");
     expect(within(panel).getByRole("table", { name: "Own share and loan share by stage" })).toHaveTextContent("Plinth");
     await userEvent.click(within(panel).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/ocr/approve"));
@@ -47,7 +47,7 @@ describe("OCR and the sanction letter", () => {
     const { put } = mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/ocr": ocr({ plan: null, can_approve: false, stages: [], warnings: [] }) },
       put: { "/post-sales/cases/4/ocr": ocr() } });
     renderApp("/post-sales/4?tab=ocr");
-    await userEvent.click(await screen.findByRole("button", { name: "Set own contribution" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Set a different amount" }));
     await userEvent.type(screen.getByLabelText("Own contribution (₹, fixed amount)"), "400000");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(put).toHaveBeenCalledWith("/post-sales/cases/4/ocr", { own_amount: 400000, note: null, reason: null }));
@@ -72,5 +72,18 @@ describe("OCR: charges table", () => {
     renderApp("/post-sales/4?tab=ocr");
     const sec = await screen.findByRole("region", { name: "Charges" });
     expect(within(sec).getByRole("row", { name: /^Base price/ })).toHaveTextContent("₹ 32,25,000₹ 3,19,309₹ 29,05,691");
+  });
+});
+
+describe("OCR: worked out automatically", () => {
+  it("a 40 lakh loan on a 50 lakh agreement shows 10 lakh OCR, with no amount entered", async () => {
+    const auto = ocr({ plan: null, can_approve: false, warnings: [], stages: [], ocr: 1_000_000, agreement_cost: 5_000_000, loan_needed: 4_000_000, sanctioned: 4_000_000,
+      shortfall: 0, own_required: 1_000_000, lender: "HDFC Bank", source: "agreement cost minus the bank loan sanctioned" });
+    mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/ocr": auto } });
+    renderApp("/post-sales/4?tab=ocr");
+    const box = await screen.findByLabelText("OCR amount");
+    expect(box).toHaveTextContent("Own contribution (OCR)₹ 10,00,000");
+    expect(box).toHaveTextContent("₹ 50,00,000 agreement cost − ₹ 40,00,000 HDFC Bank loan");
+    expect(screen.getByRole("button", { name: "Set a different amount" })).toBeInTheDocument();
   });
 });

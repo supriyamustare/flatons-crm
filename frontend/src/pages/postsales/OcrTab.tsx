@@ -27,18 +27,23 @@ export function OcrTab({ caseId }: { caseId: number }) {
       <div className="rounded-xl bg-white p-4 text-sm ring-1 ring-line">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Own contribution required (OCR) {p && <Badge tone={approved ? "neutral" : "gold"}>{approved ? "Approved" : "Waiting for approval"}</Badge>}</h3>
-          <span className="flex gap-2">{s.can_edit && s.total_payable != null && <Button variant="secondary" onClick={open}>{p ? "Change" : "Set own contribution"}</Button>}
+          <span className="flex gap-2">{s.can_edit && s.total_payable != null && <Button variant="secondary" onClick={open}>{p ? "Change" : "Set a different amount"}</Button>}
             {s.can_approve && <Button loading={approve.isPending} onClick={() => approve.mutate()}>Approve</Button>}</span>
         </div>
         {p ? <p className="mt-1 text-xs text-muted">Entered by {p.entered_by}{p.approved_by ? `, approved by ${p.approved_by} ${formatDateTime(p.approved_at)}` : ""}{p.note ? ` · ${p.note}` : ""}</p>
-          : <p className="mt-1 text-muted">The customer pays a fixed amount from their own funds; the rest of the agreement value comes from the home loan.</p>}
+          : <p className="mt-1 text-muted">Worked out automatically: agreement cost minus the bank loan. GST, stamp duty and other charges are the customer’s own and shown separately.</p>}
+        {s.ocr != null && <div aria-label="OCR amount" className="mt-3 rounded-lg bg-forest-900 p-4 text-white">
+          <p className="text-xs text-white/70">Own contribution (OCR)</p>
+          <p className="font-display text-3xl tabular-nums">{inr(s.ocr)}</p>
+          <p className="mt-1 text-xs text-white/80">{inr(s.agreement_cost)} agreement cost − {inr(s.loan_needed)} {s.lender ? `${s.lender} loan` : "loan"}{s.shortfall ? ` + ${inr(s.shortfall)} shortfall` : ""} · {s.source}</p>
+        </div>}
         {approve.isError && <div className="mt-2"><Alert>{errorMessage(approve.error)}</Alert></div>}
       </div>
       {s.warnings.map((w: string) => <Alert key={w}>{w}</Alert>)}
-      {p && s.loan_needed != null && <dl aria-label="Funding" className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-        {([["Own contribution (plan)", p.own_amount], ["Loan needed", s.loan_needed], [`Bank approved${s.lender ? ` (${s.lender})` : ""}`, s.sanctioned], ["Shortfall to pay from own funds", s.shortfall],
-          ["Own contribution required", s.own_required], ["Own funds received", s.received_own], ["Received, awaiting confirmation", s.pending_own], ["Own contribution remaining", s.remaining_own],
-          ["Own share due now", s.own_due_now], ["Own share overdue", s.own_overdue], ["Stamp duty, registration and other charges (own, not in the loan)", s.charges_own]] as const)
+      {s.ocr != null && <dl aria-label="Funding" className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+        {([["Agreement cost", s.agreement_cost], ["Loan (agreement cost − OCR)", s.loan_needed], [`Bank approved${s.lender ? ` (${s.lender})` : ""}`, s.sanctioned], ["Shortfall to pay from own funds", s.shortfall],
+          ["Own share incl. GST", s.own_total], ["Own funds received", s.received_own], ["Received, awaiting confirmation", s.pending_own], ["Own share remaining", s.remaining_own],
+          ["Own share due now", s.own_due_now], ["Own share overdue", s.own_overdue], ["GST, stamp duty, registration and other charges (own, not in the loan)", s.charges_own]] as const)
           .map(([l, v]) => <div key={l} className={cx("rounded-lg p-3 ring-1 ring-line", l.startsWith("Shortfall") && (v as number) > 0 || l.endsWith("overdue") && (v as number) > 0 ? "bg-danger-soft" : "bg-white")}>
             <dt className="text-xs text-muted">{l}</dt><dd className="font-semibold tabular-nums">{v == null ? "—" : inr(v as number)}</dd></div>)}
       </dl>}

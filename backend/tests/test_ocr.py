@@ -17,11 +17,11 @@ PDF = b"%PDF-1.4\nsanction"
 
 
 async def total_payable(db, case_id) -> int:
-    """What the loan can fund: the agreement value with GST (stamp duty and other charges are the customer's own)."""
+    """What the loan can fund: the agreement cost (GST, stamp duty and other charges are the customer's own)."""
     led = await db.scalar(select(Ledger).where(Ledger.case_id == case_id))
     await db.refresh(led)
     t = ledger_svc.totals(led)
-    return t.schedule_amount + t.schedule_gst
+    return t.schedule_amount
 
 
 async def test_plan_is_maker_checker_and_changes_keep_history(login_as, db, case):
@@ -77,29 +77,35 @@ async def test_plan_is_maker_checker_and_changes_keep_history(login_as, db, case
     assert (await admin.post(f"/api/post-sales/cases/{case}/ocr/approve")).status_code == 403
 
 
+async def gst_total(db, case_id) -> int:
+    led = await db.scalar(select(Ledger).where(Ledger.case_id == case_id))
+    await db.refresh(led)
+    return ledger_svc.totals(led).schedule_gst
+
+
 async def test_split_receipts_and_bank_shortfall(login_as, db, case):
     fin, chk = await approved_ledger(login_as, case)
-    total = await total_payable(db, case)
+    agreement, gst = await total_payable(db, case), await gst_total(db, case)
     pse, _ = await login_as(Role.postsales_exec)
     s = (await pse.put(f"/api/post-sales/cases/{case}/ocr", json={"own_amount": 400_000})).json()
     st = s["stages"]
     assert (
-        st[0]["own_part"] == st[0]["amount"] and st[0]["loan_part"] == 0
-    )  # the booking stage is the customer's own
-    assert (
-        sum(x["own_part"] for x in st) == 400_000
-        and sum(x["loan_part"] for x in st) == total - 400_000
+        s["ocr"] == 400_000 and s["source"] == "set manually" and s["agreement_cost"] == agreement
     )
+    assert (
+        sum(x["own_part"] for x in st) == 400_000 + gst
+        and sum(x["loan_part"] for x in st) == agreement - 400_000
+    )  # GST is always own
     assert (
         s["pending_own"] == PAID and s["received_own"] == 0
     )  # the booking receipt waits for confirmation
     rid = (await chk.get(f"/api/post-sales/cases/{case}/receipts")).json()["receipts"][0]["id"]
     await chk.post(f"/api/post-sales/cases/{case}/receipts/{rid}/confirm")
     s = (await pse.get(f"/api/post-sales/cases/{case}/ocr")).json()
-    assert s["received_own"] == PAID and s["remaining_own"] == 400_000 - PAID
+    assert s["received_own"] == PAID and s["remaining_own"] == 400_000 + gst - PAID
     await sanctioned(login_as, case)  # the bank approves Rs 25,00,000
     s = (await pse.get(f"/api/post-sales/cases/{case}/ocr")).json()
-    needed = total - 400_000
+    needed = agreement - 400_000
     assert (
         s["sanctioned"] == 2_500_000
         and s["shortfall"] == needed - 2_500_000
@@ -107,6 +113,27 @@ async def test_split_receipts_and_bank_shortfall(login_as, db, case):
     )
     assert any("must pay" in w for w in s["warnings"])
     _ = rec
+
+
+async def test_ocr_is_worked_out_from_the_bank_loan(login_as, db, case):
+    await approved_ledger(login_as, case)
+    agreement = await total_payable(db, case)
+    pse, _ = await login_as(Role.postsales_exec)
+    s = (await pse.get(f"/api/post-sales/cases/{case}/ocr")).json()
+    assert s["ocr"] == agreement and s["source"].startswith(
+        "no home loan"
+    )  # no loan: all own funds
+    await loan(pse, case, consent_on=TODAY.isoformat())  # applied for Rs 26,00,000
+    s = (await pse.get(f"/api/post-sales/cases/{case}/ocr")).json()
+    assert (
+        s["ocr"] == agreement - LOAN["applied_amount"]
+        and "applied for" in s["source"]
+        and s["plan"] is None
+    )
+    await sanctioned(login_as, case)  # sanctioned Rs 25,00,000
+    s = (await pse.get(f"/api/post-sales/cases/{case}/ocr")).json()
+    assert s["ocr"] == agreement - 2_500_000 and "sanctioned" in s["source"] and s["shortfall"] == 0
+    assert sum(x["loan_part"] for x in s["stages"]) == 2_500_000
 
 
 async def test_sanction_letter_on_the_loan_tab(login_as, db, case):

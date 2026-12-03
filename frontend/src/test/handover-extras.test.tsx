@@ -21,6 +21,7 @@ describe("handover: customer & bank documents", () => {
     expect(within(sec).getByRole("link", { name: "PAN card" })).toHaveAttribute("href", "/api/post-sales/documents/1/file");
     expect(within(sec).getByRole("link", { name: "Sanction letter" })).toBeInTheDocument();
     expect(sec).not.toHaveTextContent("Site photos"); expect(sec).not.toHaveTextContent("Old Aadhaar");
+    expect(within(sec).getAllByText(/^\d\. /, { selector: "p" }).map((e) => e.textContent)).toEqual(["1. KYC & Customer Details", "2. Home Loan & Bank"]);  // numbered in order, no gaps
   });
 
   it("sends a document to the customer or the bank", async () => {
@@ -37,7 +38,7 @@ describe("handover: customer & bank documents", () => {
     const { post } = mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4/documents": folder }, post: { "/post-sales/cases/4/documents": folder } });
     renderWithProviders(<CustomerBankDocuments caseId={4} />);
     const form = await screen.findByRole("form", { name: "Upload a document" });
-    expect(within(form).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose…", "02 KYC & Customer Details", "06 Home Loan & Bank"]);
+    expect(within(form).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose…", "1. KYC & Customer Details", "2. Home Loan & Bank"]);
     await userEvent.selectOptions(within(form).getByLabelText("Folder"), "kyc");
     await userEvent.type(within(form).getByLabelText("Document name"), "Aadhaar card");
     await userEvent.upload(within(form).getByLabelText("File"), new File(["%PDF"], "a.pdf", { type: "application/pdf" }));
