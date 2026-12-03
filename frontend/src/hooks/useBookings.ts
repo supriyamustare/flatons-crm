@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "../lib/api";
 import type { Booking, BookingPage, BookingStatus, PaymentMode } from "../lib/bookings";
 
-export interface BookingQuery { status?: BookingStatus | ""; project_id?: number; sales_exec_id?: number; date_from?: string; date_to?: string; page?: number }
+export interface BookingQuery { status?: BookingStatus | ""; project_id?: number; sales_exec_id?: number; date_from?: string; date_to?: string; page?: number; page_size?: number }
 
 export function useBookings(q: BookingQuery) {
   const params = { ...q, status: q.status === "" ? undefined : q.status };

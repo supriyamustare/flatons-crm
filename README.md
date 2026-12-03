@@ -85,15 +85,24 @@ npm run typecheck
 npm test
 ```
 
-## Collections (all customers, slab-wise)
+## Centralize (all customers, slab-wise collections)
 
-Left menu → **Collections** (just under Dashboard). One table of every post-sales customer across all projects:
+Left menu → **Centralize** (under Dashboard, Projects and Leads; the page lives at `/collections`). One table of every post-sales customer across all projects:
 customer, project · unit, booking date, agreement date (registered date, else signed date, else its status),
 then for each payment slab the amount **demanded** and **paid**, and totals for demanded, paid, dues and overdue.
 A slab counts as demanded once its demand date has come; amounts past their due date and unpaid show in red.
 Filter by project or search by name, unit or case code; **Export CSV** downloads the whole table (audit-logged).
 Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
 API: `GET /api/collections`, `GET /api/collections/export`. No database change.
+
+## Project page: booked flats
+
+Each project page shows a **Booked flats** box above the building grid: how many flats are booked out of the total,
+the agreed value and booking amounts, and one row per booked flat with the customer who booked it, mobile, booking
+date, agreed price, booking amount, agreement date (or Pending) and the sales person. The customer name opens the
+booking. Executives see only their own bookings, as on the Bookings page. Uses `GET /api/bookings?project_id=…`.
+
+Left menu order: Dashboard, Projects, Leads, Centralize, Post-sales, Bookings, then the rest.
 
 ## Leads (Sprint 2)
 
