@@ -1,8 +1,10 @@
+import { ConversionBadge } from "../../components/leads/ConversionBadge";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
-import { ArrowRightLeft, Phone, Plus, Search, SlidersHorizontal, StickyNote } from "lucide-react";
+import { Link, useLocation } from "react-router";
+import { ArrowRightLeft, CalendarPlus, Phone, Plus, Search, SlidersHorizontal, StickyNote } from "lucide-react";
 import { StatusBadge } from "../../components/leads/LeadBits";
 import { NoteDialog, StatusDialog } from "../../components/leads/LeadDialogs";
+import { NewTaskDialog } from "../../components/tasks/TaskDialogs";
 import { Button, ErrorState, PageHeader } from "../../components/ui";
 import { useCurrentUser } from "../../hooks/useAuth";
 import { useLeadSearch } from "../../hooks/useLeads";
@@ -51,8 +53,8 @@ function useDebounced<T>(value: T, ms = 300): T {
   return v;
 }
 
-function QuickActions({ lead, canEdit, onStatus, onNote }: {
-  lead: Lead; canEdit: boolean; onStatus: () => void; onNote: () => void;
+function QuickActions({ lead, canEdit, onStatus, onNote, onTask }: {
+  lead: Lead; canEdit: boolean; onStatus: () => void; onNote: () => void; onTask: () => void;
 }) {
   const btn = "grid size-11 place-items-center rounded-lg text-forest-800 hover:bg-forest-50";
   return (
@@ -62,6 +64,9 @@ function QuickActions({ lead, canEdit, onStatus, onNote }: {
       </a>
       {canEdit && (
         <>
+          <button type="button" onClick={onTask} className={btn} aria-label={`Add follow-up for ${lead.name}`} title="Add follow-up">
+            <CalendarPlus className="size-[18px]" />
+          </button>
           <button type="button" onClick={onNote} className={btn} aria-label={`Add note for ${lead.name}`} title="Add note">
             <StickyNote className="size-[18px]" />
           </button>
@@ -82,11 +87,17 @@ export function LeadsPage() {
 
   const [initial] = useState(loadState);
   const [search, setSearch] = useState(initial.search);
+  // The header search hands a query over in navigation state (never in the address bar)
+  const location = useLocation();
+  const handed = (location.state as { quickSearch?: string } | null)?.quickSearch;
+  useEffect(() => {
+    if (handed !== undefined) setSearch(handed);
+  }, [handed, location.key]);
   const [filters, setFilters] = useState<LeadFilters>(initial.filters);
   const [sortKey, setSortKey] = useState<SortKey>(initial.sortKey);
   const [page, setPage] = useState(initial.page);
   const [showFilters, setShowFilters] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: "status" | "note"; lead: Lead } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "status" | "note" | "task"; lead: Lead } | null>(null);
 
   const q = useDebounced(search.trim());
   // Back to page 1 when the search, filters or sort change (but not on first render,
@@ -197,7 +208,7 @@ export function LeadsPage() {
                       <span className="block truncate font-medium text-ink">{l.name}</span>
                       <span className="block text-sm text-muted">{formatMobile(l.mobile)}</span>
                     </span>
-                    <StatusBadge status={l.status} />
+                    <StatusBadge status={l.status} /> <ConversionBadge days={l.days_left} />
                   </div>
                   <p className="mt-1.5 truncate text-xs text-muted">
                     {[l.project?.name, formatBudget(l.budget_min, l.budget_max), SOURCE_LABELS[l.source]]
@@ -208,7 +219,8 @@ export function LeadsPage() {
                   <span className="px-2 text-xs text-muted">{l.assigned_to?.full_name ?? "Unassigned"}</span>
                   <QuickActions lead={l} canEdit={canEdit(l)}
                     onStatus={() => setDialog({ kind: "status", lead: l })}
-                    onNote={() => setDialog({ kind: "note", lead: l })} />
+                    onNote={() => setDialog({ kind: "note", lead: l })}
+                    onTask={() => setDialog({ kind: "task", lead: l })} />
                 </div>
               </li>
             ))}
@@ -236,7 +248,7 @@ export function LeadsPage() {
                       <div className="text-xs whitespace-nowrap text-muted">{formatMobile(l.mobile)}</div>
                       <div className="text-xs whitespace-nowrap text-muted">{l.lead_code}</div>
                     </td>
-                    <td className="px-4 py-3"><StatusBadge status={l.status} /></td>
+                    <td className="px-4 py-3"><StatusBadge status={l.status} /> <ConversionBadge days={l.days_left} /></td>
                     <td className="px-4 py-3">
                       <div>{l.project?.name ?? "—"}</div>
                       <div className="text-xs text-muted">{formatBudget(l.budget_min, l.budget_max)}</div>
@@ -247,7 +259,8 @@ export function LeadsPage() {
                     <td className="px-2 py-1">
                       <QuickActions lead={l} canEdit={canEdit(l)}
                         onStatus={() => setDialog({ kind: "status", lead: l })}
-                        onNote={() => setDialog({ kind: "note", lead: l })} />
+                        onNote={() => setDialog({ kind: "note", lead: l })}
+                    onTask={() => setDialog({ kind: "task", lead: l })} />
                     </td>
                   </tr>
                 ))}
@@ -270,6 +283,9 @@ export function LeadsPage() {
       )}
       {dialog?.kind === "status" && <StatusDialog lead={dialog.lead} onClose={() => setDialog(null)} />}
       {dialog?.kind === "note" && <NoteDialog lead={dialog.lead} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "task" && (
+        <NewTaskDialog lead={{ id: dialog.lead.id, name: dialog.lead.name, assigned_to_id: dialog.lead.assigned_to?.id }} onClose={() => setDialog(null)} />
+      )}
     </>
   );
 }

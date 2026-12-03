@@ -3,14 +3,23 @@ import re
 import pytest
 from sqlalchemy import select
 
-from app.models import AuditLog, Lead, Project, Role
+from app.models import AuditLog, Lead, Role
 from app.schemas.common import normalize_mobile
+from tests.conftest import new_project
 
-BASE = {"name": "Anita Desai", "mobile": "98765 43210", "source": "99acres"}
+BASE = {
+    "name": "Anita Desai",
+    "mobile": "98765 43210",
+    "source": "99acres",
+    "email": "anita@example.com",
+}
 
 
 async def create(c, **overrides):
-    resp = await c.post("/api/leads", json={**BASE, **overrides})
+    body = {**BASE, **overrides}
+    if "email" not in overrides:  # different customers have different emails
+        body["email"] = f"m{''.join(ch for ch in str(body['mobile']) if ch.isdigit())}@example.com"
+    resp = await c.post("/api/leads", json=body)
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -216,14 +225,13 @@ async def test_search_by_name_phone_and_lead_code(login_as):
 async def test_filters_and_pagination(login_as, make_user, db):
     c, _ = await login_as(Role.manager)
     executive = await make_user(Role.executive)
-    project = Project(name="Green Meadows")
-    db.add(project)
+    project = await new_project(db, "Green Meadows")
     await db.commit()
     for i in range(5):
         await create(
             c,
             mobile=f"900000001{i}",
-            source="walk_in" if i % 2 else "website",
+            source="walk_in" if i % 2 else "99acres",
             project_id=project.id if i < 2 else None,
             assigned_to_id=executive.id if i == 0 else None,
         )
@@ -410,13 +418,36 @@ async def test_projects_admin_manages_everyone_reads(login_as):
     admin, _ = await login_as(Role.admin)
     exec_c, _ = await login_as(Role.executive)
 
-    created = await admin.post("/api/projects", json={"name": "Green Meadows"})
+    created = await admin.post(
+        "/api/projects", json={"name": "Green Meadows", "developer_name": "Skyline Developers"}
+    )
     assert created.status_code == 201
-    assert (await admin.post("/api/projects", json={"name": "green meadows"})).status_code == 409
-    assert (await exec_c.post("/api/projects", json={"name": "X"})).status_code == 403
+    assert (
+        await admin.post(
+            "/api/projects", json={"name": "green meadows", "developer_name": "Skyline Developers"}
+        )
+    ).status_code == 409
+    assert (
+        await exec_c.post("/api/projects", json={"name": "X", "project_type": "resale"})
+    ).status_code == 403
     assert [p["name"] for p in (await exec_c.get("/api/projects")).json()] == ["Green Meadows"]
 
     pid = created.json()["id"]
     await admin.patch(f"/api/projects/{pid}", json={"is_active": False})
     assert (await exec_c.get("/api/projects")).json() == []
     assert (await exec_c.post("/api/leads", json={**BASE, "project_id": pid})).status_code == 422
+
+
+async def test_new_leads_need_an_email_but_old_ones_can_still_be_edited(login_as, db):
+    from app.models.lead import Lead
+
+    c, _ = await login_as(Role.executive)
+    body = {k: v for k, v in BASE.items() if k != "email"}
+    r = await c.post("/api/leads", json=body)
+    assert r.status_code == 422 and "email" in r.text
+    resp = await create(c)
+    lead = resp.get("lead", resp) if isinstance(resp, dict) else resp.json()["lead"]
+    row = await db.get(Lead, lead["id"])
+    row.email = None  # an older lead from before email was required
+    await db.commit()
+    assert (await c.patch(f"/api/leads/{lead['id']}", json={"city": "Pune"})).status_code == 200

@@ -1,34 +1,40 @@
 import { useState } from "react";
+import type { LeadSource } from "../../lib/leads";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { DuplicateBanner } from "../../components/leads/LeadBits";
 import { Alert, Button, ErrorState, PageHeader, SelectInput, Spinner, TextArea, TextInput } from "../../components/ui";
 import { useCurrentUser } from "../../hooks/useAuth";
 import { checkDuplicates, useAssignableUsers, useCreateLead, useLead, useProjects, useUpdateLead } from "../../hooks/useLeads";
+import { useCampaigns } from "../../hooks/useMarketing";
+import { useChannelPartners } from "../../hooks/useChannelPartners";
 import type { LeadPayload } from "../../hooks/useLeads";
-import { errorMessage } from "../../lib/api";
+import { api, errorMessage } from "../../lib/api";
 import {
-  CONFIG_LABELS, PURPOSE_LABELS, SOURCE_LABELS, SOURCES, TIMELINE_LABELS, lakhToRupees, rupeesToLakh,
+  ACTIVE_SOURCES, CONFIG_LABELS, PURPOSE_LABELS, SOURCE_LABELS, TIMELINE_LABELS, lakhToRupees, rupeesToLakh,
 } from "../../lib/leads";
 import type { Duplicate, LeadDetail } from "../../lib/leads";
 
 interface FormState {
   name: string; mobile: string; alt_mobile: string; email: string; city: string;
-  source: string; sub_source: string; project_id: string; configuration: string;
+  source: string; sub_source: string; campaign_id: string; channel_partner_id: string; project_id: string; configuration: string;
   budget_min: string; budget_max: string; purpose: string; timeline: string;
   estimated_value: string; remarks: string; assigned_to_id: string;
 }
 
 const EMPTY: FormState = {
   name: "", mobile: "", alt_mobile: "", email: "", city: "", source: "", sub_source: "",
-  project_id: "", configuration: "", budget_min: "", budget_max: "", purpose: "", timeline: "",
+  campaign_id: "", channel_partner_id: "", project_id: "", configuration: "", budget_min: "", budget_max: "", purpose: "", timeline: "",
   estimated_value: "", remarks: "", assigned_to_id: "",
 };
+
+/** What we fill from an existing lead for a returning customer (not the enquiry's own source details, remarks or assignee). */
+const CUSTOMER_FIELDS: (keyof FormState)[] = ["name", "mobile", "alt_mobile", "email", "city", "source", "project_id", "configuration", "budget_min", "budget_max", "purpose", "timeline"];
 
 function fromLead(l: LeadDetail): FormState {
   return {
     name: l.name, mobile: l.mobile, alt_mobile: l.alt_mobile ?? "", email: l.email ?? "", city: l.city ?? "",
-    source: l.source, sub_source: l.sub_source ?? "", project_id: l.project ? String(l.project.id) : "",
+    source: l.source, sub_source: l.sub_source ?? "", campaign_id: l.campaign ? String(l.campaign.id) : "", channel_partner_id: l.channel_partner ? String(l.channel_partner.id) : "", project_id: l.project ? String(l.project.id) : "",
     configuration: l.configuration ?? "", budget_min: rupeesToLakh(l.budget_min), budget_max: rupeesToLakh(l.budget_max),
     purpose: l.purpose ?? "", timeline: l.timeline ?? "", estimated_value: rupeesToLakh(l.estimated_value),
     remarks: l.remarks ?? "", assigned_to_id: l.assigned_to ? String(l.assigned_to.id) : "",
@@ -41,6 +47,8 @@ function toPayload(f: FormState): LeadPayload {
   return {
     name: f.name.trim(), mobile: f.mobile.trim(), alt_mobile: text(f.alt_mobile), email: text(f.email),
     city: text(f.city), source: f.source, sub_source: text(f.sub_source),
+    campaign_id: f.campaign_id ? Number(f.campaign_id) : null,
+    channel_partner_id: f.source === "channel_partner" && f.channel_partner_id ? Number(f.channel_partner_id) : null,
     project_id: f.project_id ? Number(f.project_id) : null, configuration: text(f.configuration),
     budget_min: lakhToRupees(f.budget_min), budget_max: lakhToRupees(f.budget_max),
     purpose: text(f.purpose), timeline: text(f.timeline), estimated_value: lakhToRupees(f.estimated_value),
@@ -64,12 +72,16 @@ function LeadForm({ initial, existing }: { initial: FormState; existing?: LeadDe
   const navigate = useNavigate();
   const isManager = me.role === "admin" || me.role === "manager";
   const projects = useProjects();
+  const campaigns = useCampaigns();
+  const partners = useChannelPartners();
   const people = useAssignableUsers(isManager && !existing);
   const create = useCreateLead();
   const update = useUpdateLead();
 
   const [f, setF] = useState<FormState>(initial);
   const [duplicates, setDuplicates] = useState<Duplicate[]>([]);
+  const [filled, setFilled] = useState<{ from: Duplicate; before: FormState } | null>(null);
+  const [missing, setMissing] = useState<string[]>([]);
   const set = (k: keyof FormState) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   async function runDuplicateCheck() {
@@ -81,7 +93,16 @@ function LeadForm({ initial, existing }: { initial: FormState; existing?: LeadDe
     };
     if (!body.mobile && !body.alt_mobile && !body.email) return setDuplicates([]);
     try {
-      setDuplicates(await checkDuplicates(body));
+      const found = await checkDuplicates(body);
+      setDuplicates(found);
+      const match = found.find((d) => d.can_view);  // only from a lead this person may see: never reveal someone else's customer
+      if (!existing && match && !filled) {
+        const detail = fromLead((await api.get<LeadDetail>(`/leads/${match.id}`)).data);
+        const next = { ...f };
+        for (const k of CUSTOMER_FIELDS) if (!String(f[k] ?? "").trim() && detail[k]) next[k] = detail[k];
+        setFilled({ from: match, before: f });
+        setF(next);
+      }
     } catch {
       /* invalid number etc. — the form's own validation will explain on save */
     }
@@ -89,6 +110,9 @@ function LeadForm({ initial, existing }: { initial: FormState; existing?: LeadDe
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    const need = ([["name", "Full name"], ["mobile", "Mobile"], ["email", "Email"], ["source", "Source"]] as const).filter(([k]) => !f[k].trim()).map(([, l]) => l);
+    setMissing(need);
+    if (!existing && need.length) return;
     const payload = toPayload(f);
     if (existing) {
       // Send only what changed.
@@ -110,6 +134,8 @@ function LeadForm({ initial, existing }: { initial: FormState; existing?: LeadDe
 
   return (
     <form onSubmit={onSubmit} className="space-y-5" noValidate>
+      {!existing && <p className="text-xs text-muted"><span className="text-danger">*</span> Required</p>}
+      {missing.length > 0 && <Alert>Fill in the required fields: {missing.join(", ")}.</Alert>}
       {mutation.isError && <Alert>{errorMessage(mutation.error)}</Alert>}
 
       <Section title="Customer">
@@ -117,18 +143,37 @@ function LeadForm({ initial, existing }: { initial: FormState; existing?: LeadDe
         <TextInput label="Mobile" type="tel" inputMode="tel" value={f.mobile} onChange={set("mobile")}
           onBlur={runDuplicateCheck} placeholder="98765 43210" required />
         <TextInput label="Alternate mobile" type="tel" inputMode="tel" value={f.alt_mobile} onChange={set("alt_mobile")} onBlur={runDuplicateCheck} />
-        <TextInput label="Email" type="email" inputMode="email" value={f.email} onChange={set("email")} onBlur={runDuplicateCheck} />
+        <TextInput label="Email" type="email" inputMode="email" value={f.email} onChange={set("email")} onBlur={runDuplicateCheck} required={!existing} />
         <TextInput label="City or locality" value={f.city} onChange={set("city")} maxLength={100} />
       </Section>
 
+      {filled && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-forest-50 p-3 text-sm ring-1 ring-forest-100">
+          <span>Details filled from the existing lead <Link to={`/leads/${filled.from.id}`} className="font-medium text-forest-800 underline">{filled.from.lead_code}</Link> ({filled.from.name}). Check them and change anything that’s different.</span>
+          <Button type="button" variant="ghost" onClick={() => { setF(filled.before); setFilled(null); }}>Undo</Button>
+        </div>
+      )}
       {duplicates.length > 0 && <DuplicateBanner duplicates={duplicates} />}
 
       <Section title="Source">
         <SelectInput label="Source" value={f.source} onChange={set("source")} required>
           <option value="" disabled>Choose a source</option>
-          {SOURCES.map((s) => <option key={s} value={s}>{SOURCE_LABELS[s]}</option>)}
+          {[...ACTIVE_SOURCES, ...(f.source && !ACTIVE_SOURCES.includes(f.source as LeadSource) ? [f.source as LeadSource] : [])].map((s) => (
+            <option key={s} value={s}>{SOURCE_LABELS[s]}{ACTIVE_SOURCES.includes(s) ? "" : " (no longer used)"}</option>
+          ))}
         </SelectInput>
-        <TextInput label="Sub-source or campaign" value={f.sub_source} onChange={set("sub_source")} placeholder="e.g. Diwali offer ad" maxLength={150} />
+        {f.source === "channel_partner" && (
+          <SelectInput label="Channel partner" value={f.channel_partner_id} onChange={set("channel_partner_id")}
+            hint={<>Who brought this customer. Not listed? <Link to="/channel-partners" className="underline">Add a partner</Link>.</>}>
+            <option value="">Not specified</option>
+            {partners.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.company_name ? ` (${p.company_name})` : ""}</option>)}
+          </SelectInput>
+        )}
+        <SelectInput label="Campaign" value={f.campaign_id} onChange={set("campaign_id")} hint="Links the lead to marketing spend, for cost per lead">
+          <option value="">No campaign</option>
+          {campaigns.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </SelectInput>
+        <TextInput label="Sub-source (optional)" value={f.sub_source} onChange={set("sub_source")} placeholder="e.g. ad set or listing name" maxLength={150} />
       </Section>
 
       <Section title="Requirement">
@@ -172,7 +217,7 @@ function LeadForm({ initial, existing }: { initial: FormState; existing?: LeadDe
           className="inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-medium ring-1 ring-line hover:bg-forest-50">
           Cancel
         </Link>
-        <Button type="submit" loading={mutation.isPending} disabled={!f.name.trim() || !f.mobile.trim() || !f.source}>
+        <Button type="submit" loading={mutation.isPending} disabled={!f.name.trim() || !f.mobile.trim() || !f.source || (!existing && !f.email.trim())}>
           {existing ? "Save changes" : "Create lead"}
         </Button>
       </div>

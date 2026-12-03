@@ -1,12 +1,35 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
-from app.models.lead import BuyingTimeline, Configuration, LeadSource, LeadStatus, Purpose
+from app.models.lead import (
+    ACTIVE_SOURCES,
+    BuyingTimeline,
+    Configuration,
+    LeadSource,
+    LeadStatus,
+    Purpose,
+)
+from app.schemas.channel_partner import PartnerBrief
 from app.schemas.common import Email, LongText, Mobile, PlainText
 from app.schemas.project import ProjectBrief
 from app.schemas.user import UserBrief
+
+
+class CampaignBrief(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+
 
 Name = Annotated[PlainText, StringConstraints(max_length=150)]
 ShortText = Annotated[PlainText, StringConstraints(max_length=150)]
@@ -21,6 +44,8 @@ class _LeadFields(BaseModel):
     city: ShortText | None = None
     sub_source: ShortText | None = None
     project_id: int | None = None
+    campaign_id: int | None = None
+    channel_partner_id: int | None = None
     configuration: Configuration | None = None
     budget_min: Rupees | None = None
     budget_max: Rupees | None = None
@@ -40,7 +65,16 @@ class _LeadFields(BaseModel):
 class LeadCreate(_LeadFields):
     name: Name
     mobile: Mobile
+    email: Email  # required for new leads (older leads without one can still be edited)
     source: LeadSource
+
+    @field_validator("source")
+    @classmethod
+    def _active_source(cls, v: LeadSource) -> LeadSource:
+        if v not in ACTIVE_SOURCES:
+            raise ValueError(f"{v.value} is no longer used as a lead source")
+        return v
+
     # Managers/admins may assign on creation; executives always own what they create.
     assigned_to_id: int | None = None
 
@@ -79,6 +113,11 @@ class DuplicateCheck(BaseModel):
     exclude_id: int | None = None
 
 
+CONVERSION_DAYS = 30
+CLOSED_STATUSES = (LeadStatus.booked, LeadStatus.lost, LeadStatus.junk)
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
 class LeadOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -92,6 +131,8 @@ class LeadOut(BaseModel):
     source: LeadSource
     sub_source: str | None
     project: ProjectBrief | None
+    campaign: CampaignBrief | None = None
+    channel_partner: PartnerBrief | None = None
     configuration: Configuration | None
     budget_min: int | None
     budget_max: int | None
@@ -107,6 +148,20 @@ class LeadOut(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def conversion_due_on(self) -> date | None:
+        """Each open lead has 30 days from creation to convert (book)."""
+        if self.status in CLOSED_STATUSES:
+            return None
+        return self.created_at.astimezone(_IST).date() + timedelta(days=CONVERSION_DAYS)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def days_left(self) -> int | None:
+        due = self.conversion_due_on
+        return None if due is None else (due - datetime.now(_IST).date()).days
+
 
 class ActivityOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -119,9 +174,20 @@ class ActivityOut(BaseModel):
     created_at: datetime
 
 
+class LeadBooking(BaseModel):
+    """The lead's live booking, if any."""
+
+    id: int
+    booking_code: str
+    project: str
+    unit_no: str
+    agreed_price: int
+
+
 class LeadDetail(LeadOut):
     activities: list[ActivityOut]
     can_edit: bool
+    booking: LeadBooking | None = None
 
 
 class DuplicateOut(BaseModel):
@@ -156,6 +222,9 @@ class LeadSearch(BaseModel):
     unassigned: bool = False
     created_from: date | None = None
     created_to: date | None = None
+    conversion: Literal["overdue", "due_7"] | None = (
+        None  # open leads past their 30 days, or with 7 days or fewer left
+    )
     sort: SortField = "created_at"
     order: Literal["asc", "desc"] = "desc"
     page: Annotated[int, Field(ge=1)] = 1

@@ -14,6 +14,8 @@ export interface ProjectBrief { id: number; name: string }
 export interface Project extends ProjectBrief { is_active: boolean }
 
 export interface Lead {
+  days_left?: number | null; // open leads: days left of the 30 to convert (negative once past)
+  conversion_due_on?: string | null;
   id: number;
   lead_code: string;
   name: string;
@@ -24,6 +26,8 @@ export interface Lead {
   source: LeadSource;
   sub_source: string | null;
   project: ProjectBrief | null;
+  campaign?: ProjectBrief | null;
+  channel_partner?: { id: number; name: string; company_name: string | null } | null;
   configuration: Configuration | null;
   budget_min: number | null;
   budget_max: number | null;
@@ -50,6 +54,7 @@ export interface Activity {
 }
 
 export interface LeadDetail extends Lead {
+  booking?: { id: number; booking_code: string; project: string; unit_no: string; agreed_price: number } | null;
   activities: Activity[];
   can_edit: boolean;
 }
@@ -73,11 +78,12 @@ export interface LeadFilters {
   unassigned: boolean;
   created_from: string | null;
   created_to: string | null;
+  conversion?: "overdue" | "due_7" | null;
 }
 
 export const EMPTY_FILTERS: LeadFilters = {
   statuses: [], sources: [], project_id: null, assigned_to_id: null,
-  unassigned: false, created_from: null, created_to: null,
+  unassigned: false, created_from: null, created_to: null, conversion: null,
 };
 
 export const STATUS_LABELS: Record<LeadStatus, string> = {
@@ -104,7 +110,7 @@ export const SOURCE_LABELS: Record<LeadSource, string> = {
   "99acres": "99acres",
   magicbricks: "MagicBricks",
   housing: "Housing.com",
-  social: "Facebook / Instagram",
+  social: "Meta ads (Facebook / Instagram)",
   google_ads: "Google Ads",
   walk_in: "Walk-in",
   referral: "Referral",
@@ -113,6 +119,8 @@ export const SOURCE_LABELS: Record<LeadSource, string> = {
   other: "Other",
 };
 export const SOURCES = Object.keys(SOURCE_LABELS) as LeadSource[];
+/** Offered for new leads: the five online platforms in use, plus offline sources. Others stay on old leads. */
+export const ACTIVE_SOURCES: LeadSource[] = ["99acres", "magicbricks", "housing", "social", "google_ads", "walk_in", "referral", "channel_partner", "print", "other"];
 
 export const CONFIG_LABELS: Record<Configuration, string> = {
   "1bhk": "1 BHK", "2bhk": "2 BHK", "3bhk": "3 BHK", "4bhk": "4 BHK",
@@ -172,6 +180,6 @@ export const rupeesToLakh = (v: number | null): string => (v === null ? "" : tri
 export function countActiveFilters(f: LeadFilters): number {
   return (
     (f.statuses.length ? 1 : 0) + (f.sources.length ? 1 : 0) + (f.project_id ? 1 : 0) +
-    (f.assigned_to_id || f.unassigned ? 1 : 0) + (f.created_from || f.created_to ? 1 : 0)
+    (f.assigned_to_id || f.unassigned ? 1 : 0) + (f.created_from || f.created_to ? 1 : 0) + (f.conversion ? 1 : 0)
   );
 }

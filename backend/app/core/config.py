@@ -33,6 +33,24 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_pass: str = ""
+    smtp_from: str = (
+        ""  # e.g. "Flatons CRM <crm@flatons.in>"; email stays held until this and smtp_host are set
+    )
+    smtp_tls: bool = True
+
+    # The CRM's address for links in emails, e.g. "http://35.207.197.25" (later "https://crm.example.in")
+    app_url: str = ""
+
+    # ONLYOFFICE Word editor (agreement drafts): its browser-facing address, the address this server
+    # uses to reach it, its JWT secret, and the address the editor uses to reach this CRM
+    # (e.g. the Docker bridge http://172.17.0.1)
+    onlyoffice_url: str = ""
+    onlyoffice_internal_url: str = ""
+    onlyoffice_jwt_secret: str = ""
+    crm_internal_url: str = ""
+
+    # Customer portal: off until switched on; in production it also needs secure (HTTPS) cookies
+    portal_enabled: bool = False
 
     @property
     def is_production(self) -> bool:

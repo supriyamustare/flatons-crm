@@ -1,0 +1,5 @@
+{
+  "project": "Default for every project",
+  "source": "F Building draft (Articles of Agreement). Filled from the CRM: the 41 mail-merge fields (allottees, flat, floor, areas, price and price in words), the payment schedule amounts, the project name and the building. The land and approval recitals are Optima Heights' and must be corrected in the editor for other projects (or add <project-slug>.docx here for a project's own draft).",
+  "payment_percentages": [15, 15, 17.5, 17.5, 15, 10, 10]
+}

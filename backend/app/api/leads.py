@@ -2,15 +2,20 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
 
-from app.core.deps import CurrentUser, DbSession, require_role
-from app.models.lead import REASON_REQUIRED, Lead
+from app.core.deps import DbSession, require_role
+from app.models.booking import Booking, BookingStatus
+from app.models.channel_partner import ChannelPartner
+from app.models.lead import ACTIVE_SOURCES, REASON_REQUIRED, Lead, LeadSource
+from app.models.marketing import Campaign
 from app.models.project import Project
-from app.models.user import Role, User
+from app.models.user import LEAD_READERS, Role, User
 from app.schemas.lead import (
     Assignment,
     DuplicateCheck,
     DuplicateOut,
+    LeadBooking,
     LeadCreate,
     LeadCreated,
     LeadDetail,
@@ -21,8 +26,15 @@ from app.schemas.lead import (
     NoteCreate,
     StatusChange,
 )
+from app.schemas.task import TaskOut
+from app.schemas.visit import VisitOut
 from app.services import leads as svc
+from app.services import tasks as task_svc
+from app.services import visits as visit_svc
 from app.services.audit import log_audit
+from app.services.notifications import notify
+
+LeadReader = Annotated[User, Depends(require_role(*LEAD_READERS))]
 
 router = APIRouter(prefix="/leads", tags=["leads"])
 
@@ -49,6 +61,27 @@ async def _check_project(db: DbSession, project_id: int | None) -> None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose an active project")
 
 
+async def _check_partner(db: DbSession, partner_id: int | None, source) -> None:
+    if partner_id is None:
+        return
+    if source != LeadSource.channel_partner:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "A channel partner can only be set when the source is Channel partner",
+        )
+    partner = await db.get(ChannelPartner, partner_id)
+    if partner is None or not partner.is_active:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "That channel partner doesn't exist or is inactive",
+        )
+
+
+async def _check_campaign(db: DbSession, campaign_id: int | None) -> None:
+    if campaign_id is not None and await db.get(Campaign, campaign_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That campaign doesn't exist")
+
+
 async def _detail(db: DbSession, user: User, lead: Lead) -> LeadDetail:
     await db.refresh(lead)
     activities = await svc.list_activities(db, lead.id)
@@ -57,19 +90,35 @@ async def _detail(db: DbSession, user: User, lead: Lead) -> LeadDetail:
             **LeadOut.model_validate(lead).model_dump(),
             "activities": activities,
             "can_edit": svc.can_edit(user, lead),
+            "booking": await _live_booking(db, lead.id),
         }
     )
 
 
+async def _live_booking(db: DbSession, lead_id: int) -> LeadBooking | None:
+    b = await db.scalar(
+        select(Booking).where(Booking.lead_id == lead_id, Booking.status == BookingStatus.booked)
+    )
+    if b is None:
+        return None
+    return LeadBooking(
+        id=b.id,
+        booking_code=f"BKG-{b.id:05d}",
+        project=b.project.name,
+        unit_no=b.unit.unit_no,
+        agreed_price=b.agreed_price,
+    )
+
+
 @router.post("/search", response_model=LeadPage)
-async def search(body: LeadSearch, user: CurrentUser, db: DbSession) -> LeadPage:
+async def search(body: LeadSearch, user: LeadReader, db: DbSession) -> LeadPage:
     items, total = await svc.search_leads(db, user, body)
     return LeadPage(items=items, total=total, page=body.page, page_size=body.page_size)
 
 
 @router.post("/duplicates", response_model=list[DuplicateOut])
 async def check_duplicates(
-    body: DuplicateCheck, user: CurrentUser, db: DbSession
+    body: DuplicateCheck, user: LeadReader, db: DbSession
 ) -> list[DuplicateOut]:
     return await svc.find_duplicates(
         db,
@@ -85,6 +134,8 @@ async def create_lead(
     body: LeadCreate, request: Request, user: Writer, db: DbSession
 ) -> LeadCreated:
     await _check_project(db, body.project_id)
+    await _check_campaign(db, body.campaign_id)
+    await _check_partner(db, body.channel_partner_id, body.source)
 
     assignee_id: int | None = user.id if user.role == Role.executive else body.assigned_to_id
     if assignee_id is not None and assignee_id != user.id:
@@ -111,6 +162,15 @@ async def create_lead(
     if duplicates:
         details["possible_duplicates"] = [d.lead_code for d in duplicates]
     svc.add_activity(db, lead, actor=user, type="created", details=details)
+    if assignee_id is not None and assignee_id != user.id:
+        notify(
+            db,
+            user_id=assignee_id,
+            type="lead_assigned",
+            title=f"New lead: {lead.name}",
+            body=f"{user.full_name} assigned {lead.lead_code} to you",
+            link=f"/leads/{lead.id}",
+        )
     log_audit(
         db, action="lead.create", entity_type="lead", entity_id=lead.id, actor=user, request=request
     )
@@ -120,7 +180,7 @@ async def create_lead(
 
 
 @router.get("/{lead_id}", response_model=LeadDetail)
-async def get_lead(lead_id: int, user: CurrentUser, db: DbSession) -> LeadDetail:
+async def get_lead(lead_id: int, user: LeadReader, db: DbSession) -> LeadDetail:
     lead = await svc.get_visible_lead(db, user, lead_id)
     if lead is None:
         raise NOT_FOUND
@@ -141,6 +201,8 @@ _TRACKED_VALUES = {
     "estimated_value",
     "city",
     "project_id",
+    "campaign_id",
+    "channel_partner_id",
 }
 
 
@@ -148,6 +210,12 @@ _TRACKED_VALUES = {
 async def update_lead(lead_id: int, body: LeadUpdate, user: Writer, db: DbSession) -> LeadDetail:
     lead = await _lead_for_edit(db, user, lead_id)
     changes = body.model_dump(exclude_unset=True)
+    if (
+        "source" in changes
+        and changes["source"] != lead.source
+        and changes["source"] not in ACTIVE_SOURCES
+    ):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That source is no longer used")
     for required in ("name", "mobile", "source"):
         if required in changes and changes[required] is None:
             raise HTTPException(
@@ -155,6 +223,17 @@ async def update_lead(lead_id: int, body: LeadUpdate, user: Writer, db: DbSessio
             )
     if "project_id" in changes:
         await _check_project(db, changes["project_id"])
+    new_source = changes.get("source", lead.source)
+    if "channel_partner_id" in changes or "source" in changes:
+        partner_id = changes.get("channel_partner_id", lead.channel_partner_id)
+        if new_source != LeadSource.channel_partner and "channel_partner_id" not in changes:
+            changes["channel_partner_id"] = (
+                None  # leaving the channel partner source clears the partner
+            )
+        else:
+            await _check_partner(db, partner_id, new_source)
+    if "campaign_id" in changes:
+        await _check_campaign(db, changes["campaign_id"])
 
     budget_min = changes.get("budget_min", lead.budget_min)
     budget_max = changes.get("budget_max", lead.budget_max)
@@ -181,6 +260,8 @@ async def update_lead(lead_id: int, body: LeadUpdate, user: Writer, db: DbSessio
     return await _detail(db, user, lead)
 
 
+# PATCH /pipeline is the same action under the name used by the pipeline board.
+@router.patch("/{lead_id}/pipeline", response_model=LeadDetail)
 @router.post("/{lead_id}/status", response_model=LeadDetail)
 async def change_status(
     lead_id: int, body: StatusChange, request: Request, user: Writer, db: DbSession
@@ -240,6 +321,15 @@ async def assign_lead(
     }
     lead.assigned_to_id = body.assigned_to_id
     svc.add_activity(db, lead, actor=user, type="assignment", details=details)
+    if new_user is not None and new_user.id != user.id:
+        notify(
+            db,
+            user_id=new_user.id,
+            type="lead_assigned",
+            title=f"Lead assigned: {lead.name}",
+            body=f"{user.full_name} assigned {lead.lead_code} to you",
+            link=f"/leads/{lead.id}",
+        )
     log_audit(
         db,
         action="lead.assign",
@@ -278,3 +368,21 @@ async def delete_lead(lead_id: int, request: Request, user: Admin, db: DbSession
         request=request,
     )
     await db.commit()
+
+
+@router.get("/{lead_id}/tasks", response_model=list[TaskOut])
+async def lead_tasks(lead_id: int, user: LeadReader, db: DbSession) -> list[TaskOut]:
+    """All follow-ups on a lead (open ones first), for the lead page."""
+    lead = await svc.get_visible_lead(db, user, lead_id)
+    if lead is None:
+        raise NOT_FOUND
+    return [task_svc.to_out(t) for t in await task_svc.tasks_for_lead(db, lead.id)]
+
+
+@router.get("/{lead_id}/visits", response_model=list[VisitOut])
+async def lead_visits(lead_id: int, user: LeadReader, db: DbSession) -> list[VisitOut]:
+    """All site visits for a lead (scheduled first), for the lead page."""
+    lead = await svc.get_visible_lead(db, user, lead_id)
+    if lead is None:
+        raise NOT_FOUND
+    return [visit_svc.to_out(v) for v in await visit_svc.visits_for_lead(db, lead.id)]

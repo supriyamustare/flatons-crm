@@ -1,0 +1,170 @@
+"""Collections: every customer across the projects, with booking and agreement dates and slab-wise demands and payments.
+Figures come from the same calculations as the Ledger tab and MIS (confirmed receipts only)."""
+
+import csv
+import io
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+
+from app.core.deps import DbSession, require_role
+from app.models.agreement import Agreement, AgreementStatus
+from app.models.postsales import PostSalesCase
+from app.models.user import Role, User
+from app.services import mis
+from app.services.audit import log_audit
+
+router = APIRouter(prefix="/collections", tags=["collections"])
+ROLES = (
+    Role.admin,
+    Role.management,
+    Role.crm_manager,
+    Role.postsales_exec,
+    Role.finance,
+    Role.finance_approver,
+    Role.auditor,
+)
+Viewer = Annotated[User, Depends(require_role(*ROLES))]
+
+
+async def rows(db, project_id: int | None, q: str | None) -> tuple[list[str], list[dict]]:
+    data = await mis.money(db, mis.Filters(project_id=project_id))
+    ids = [r["case_id"] for r in data]
+    agreements = {}
+    if ids:
+        for a in await db.scalars(
+            select(Agreement)
+            .where(Agreement.case_id.in_(ids), Agreement.status != AgreementStatus.cancelled)
+            .order_by(Agreement.id)
+        ):
+            agreements[a.case_id] = a
+    slabs: list[str] = []  # every slab name, in schedule order, across the projects shown
+    out = []
+    needle = (q or "").strip().lower()
+    for r in data:
+        if (
+            needle
+            and needle not in f"{r['customer']} {r['case_code']} {r['unit']} {r['project']}".lower()
+        ):
+            continue
+        case = await db.get(PostSalesCase, r["case_id"])
+        a = agreements.get(r["case_id"])
+        stages = {}
+        for s in r.get("stages", []):
+            if s["name"] not in slabs:
+                slabs.append(s["name"])
+            stages[s["name"]] = {
+                "amount": s["amount"],
+                "demanded": s["amount"] if s["due"] else 0,
+                "paid": s["paid"],
+                "due": s["outstanding"] if s["due"] else 0,
+                "due_date": s["due_date"],
+            }
+        demanded = sum(v["demanded"] for v in stages.values())
+        paid = r.get("received", 0) if r["has_ledger"] else 0
+        out.append(
+            {
+                "case_id": r["case_id"],
+                "case_code": r["case_code"],
+                "customer": r["customer"],
+                "project": r["project"],
+                "unit": r["unit"],
+                "booking_date": case.booking.booking_date,
+                "agreement_date": (a.registered_on or a.executed_on) if a else None,
+                "agreement_status": (
+                    "registered"
+                    if a.registered_on
+                    else "signed"
+                    if a.executed_on
+                    else "in progress"
+                )
+                if a
+                else "not started",
+                "total_payable": r.get("payable"),
+                "has_ledger": r["has_ledger"],
+                "stages": stages,
+                "demanded": demanded,
+                "paid": paid,
+                "dues": sum(v["due"] for v in stages.values()),
+                "overdue": r.get("overdue", 0),
+            }
+        )
+    return slabs, out
+
+
+@router.get("")
+async def collections(
+    _: Viewer, db: DbSession, project_id: int | None = None, q: str | None = None
+) -> dict:
+    slabs, data = await rows(db, project_id, q)
+    totals = {k: sum(r[k] for r in data) for k in ("demanded", "paid", "dues", "overdue")}
+    return {"as_of": mis.today(), "slabs": slabs, "rows": data, "totals": totals}
+
+
+@router.get("/export")
+async def export(
+    request: Request,
+    user: Viewer,
+    db: DbSession,
+    project_id: int | None = None,
+    q: str | None = None,
+) -> StreamingResponse:
+    slabs, data = await rows(db, project_id, q)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(
+        [
+            "Case",
+            "Customer",
+            "Project",
+            "Unit",
+            "Booking date",
+            "Agreement date",
+            "Agreement status",
+            *[f"{s} {k}" for s in slabs for k in ("demanded", "paid")],
+            "Total demanded",
+            "Total paid",
+            "Dues",
+            "Overdue",
+        ]
+    )
+    for r in data:
+        cells = []
+        for s in slabs:
+            v = r["stages"].get(s)
+            cells += [v["demanded"] if v else "", v["paid"] if v else ""]
+        w.writerow(
+            [
+                r["case_code"],
+                r["customer"],
+                r["project"],
+                r["unit"],
+                r["booking_date"] or "",
+                r["agreement_date"] or "",
+                r["agreement_status"],
+                *cells,
+                r["demanded"],
+                r["paid"],
+                r["dues"],
+                r["overdue"],
+            ]
+        )
+    log_audit(
+        db,
+        action="collections.export",
+        entity_type="report",
+        entity_id=None,
+        actor=user,
+        details={"rows": len(data), "project_id": project_id},
+        request=request,
+    )
+    await db.commit()
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="collections-{mis.today().isoformat()}.csv"'
+        },
+    )
