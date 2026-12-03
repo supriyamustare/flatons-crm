@@ -47,7 +47,7 @@ describe("Collections", () => {
   });
 
   it("is in the menu for post-sales, finance and management, not sales", () => {
-    const has = (r: Parameters<typeof mobileNavFor>[0]) => [...mobileNavFor(r).bar, ...mobileNavFor(r).more].some((i) => i.label === "Collections");
+    const has = (r: Parameters<typeof mobileNavFor>[0]) => [...mobileNavFor(r).bar, ...mobileNavFor(r).more].some((i) => i.label === "Centralize");
     expect(has("finance")).toBe(true); expect(has("postsales_exec")).toBe(true); expect(has("management")).toBe(true);
     expect(has("executive")).toBe(false); expect(has("site")).toBe(false);
   });

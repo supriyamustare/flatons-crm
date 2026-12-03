@@ -32,7 +32,8 @@ export function CollectionsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="font-display text-2xl text-forest-900 sm:text-3xl">Collections</h1>
+        <div><h1 className="font-display text-2xl text-forest-900 sm:text-3xl">Centralize</h1>
+          <p className="text-sm text-muted">Every customer across all projects: bookings, agreements, demands and payments</p></div>
         {q.data && <p className="text-xs text-muted">Confirmed payments only · as of {fdate(q.data.as_of)}</p>}
       </div>
       <div className="flex flex-wrap items-end gap-3">

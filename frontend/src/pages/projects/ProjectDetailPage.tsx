@@ -3,6 +3,7 @@ import { ProjectUpdates } from "../../components/inventory/ProjectUpdates";
 import { ProjectAfterSales } from "../../components/aftersales/ProjectAfterSales";
 import { POSTSALES_ROLES } from "../../lib/types";
 import { LegalBankDialog, ReadinessBanner } from "../../components/inventory/LegalBankDialog";
+import { BOOKING_VIEWERS, ProjectBookings } from "../../components/inventory/ProjectBookings";
 import { ProjectFloorPlans } from "../../components/inventory/FloorPlans";
 import { ProjectCostSheetDialog } from "../../components/inventory/ProjectCostSheetDialog";
 import { useEffect, useMemo, useState } from "react";
@@ -81,6 +82,11 @@ export function ProjectDetailPage() {
       <div className="sticky top-14 z-20 -mx-4 mb-4 bg-paper/95 px-4 py-2 backdrop-blur md:top-0">
         <StatusLegend counts={counts} />
       </div>
+
+      {BOOKING_VIEWERS.includes(me.role) && (
+        <ProjectBookings projectId={p.id} ownOnly={me.role === "executive"}
+          totalUnits={data!.counts.total} />
+      )}
 
       {!resale && buildings.length === 0 && (
         <div className="rounded-xl border border-dashed border-line bg-white px-6 py-12 text-center">
