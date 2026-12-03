@@ -68,6 +68,10 @@ async def state(db: DbSession, case: PostSalesCase, user: User) -> dict:
         "lender": loan.lender if loan else None,
         "shortfall": 0,
         "own_required": None,
+        "ocr": None,
+        "agreement_cost": None,
+        "own_total": None,
+        "source": None,
         "received_own": received_own,
         "pending_own": pending_own,
         "remaining_own": None,
@@ -103,75 +107,84 @@ async def state(db: DbSession, case: PostSalesCase, user: User) -> dict:
             }
             for c in ledger.charges
         ]
-    if plan is None:
-        if total is None:
-            out["warnings"].append(
-                "Generate the ledger first: the own contribution is worked out against the total payable."
-            )
-        return out
-    users = {
-        u.id: u.full_name
-        for u in await db.scalars(
-            select(User).where(
-                User.id.in_([x for x in (plan.entered_by_id, plan.approved_by_id) if x])
-            )
-        )
-    }
-    out["plan"] = {
-        "own_amount": plan.own_amount,
-        "note": plan.note,
-        "status": plan.status,
-        "entered_by": users.get(plan.entered_by_id),
-        "approved_by": users.get(plan.approved_by_id),
-        "approved_at": plan.approved_at,
-        "history": plan.history,
-    }
-    out["can_approve"] = (
-        plan.status == "draft" and user.role in CHECKERS and plan.entered_by_id != user.id
-    )
     if total is None:
         out["warnings"].append(
-            "Generate the ledger to see the loan needed and the stage-by-stage split."
+            "Generate the ledger first: the own contribution is worked out from the agreement cost."
         )
         return out
     t_ = ledger_svc.totals(ledger)
-    funded = t_.schedule_amount + t_.schedule_gst  # agreement value + GST: what the bank can fund
+    agreement, gst = t_.schedule_amount, t_.schedule_gst
+    loan_amount = sanctioned or (loan.applied_amount if loan and loan.applied_amount else None)
+    out["agreement_cost"] = agreement
     out["charges_own"] = max(
-        0, total - funded
-    )  # stamp duty, registration and other charges: paid by the customer, not the loan
-    loan_needed = max(0, funded - plan.own_amount)
+        0, total - agreement
+    )  # GST, stamp duty, registration and other charges: the customer's own, not the loan
+    if plan is not None:
+        names = {
+            u.id: u.full_name
+            for u in await db.scalars(
+                select(User).where(
+                    User.id.in_([x for x in (plan.entered_by_id, plan.approved_by_id) if x])
+                )
+            )
+        }
+        out["plan"] = {
+            "own_amount": plan.own_amount,
+            "note": plan.note,
+            "status": plan.status,
+            "entered_by": names.get(plan.entered_by_id),
+            "approved_by": names.get(plan.approved_by_id),
+            "approved_at": plan.approved_at,
+            "history": plan.history,
+        }
+        out["can_approve"] = (
+            plan.status == "draft" and user.role in CHECKERS and plan.entered_by_id != user.id
+        )
+        own = plan.own_amount
+        out["source"] = "set manually"
+        if plan.status != "approved":
+            out["warnings"].append("This amount is waiting for a finance approver.")
+    elif loan_amount:
+        own = max(
+            0, agreement - loan_amount
+        )  # worked out automatically: agreement cost - bank loan
+        out["source"] = (
+            f"agreement cost minus the bank loan {'sanctioned' if sanctioned else 'applied for'}"
+        )
+    else:
+        own = agreement
+        out["source"] = "no home loan recorded: the customer pays the agreement cost from own funds"
+    loan_needed = max(0, agreement - own)
     shortfall = max(0, loan_needed - sanctioned) if sanctioned is not None else 0
-    own_required = (
-        plan.own_amount + shortfall
-    )  # if the bank approves less, the customer pays the difference
+    own_required = own + shortfall  # if the bank approves less, the customer pays the difference
     out.update(
         {
+            "ocr": own_required,
             "loan_needed": loan_needed,
             "shortfall": shortfall,
             "own_required": own_required,
-            "remaining_own": max(0, own_required - received_own),
+            "own_total": own_required + gst,
+            "remaining_own": max(0, own_required + gst - received_own),
         }
     )
     if sanctioned is not None and shortfall:
         out["warnings"].append(
             f"The bank approved Rs {sanctioned:,} but the loan needed is Rs {loan_needed:,}: the customer must pay the Rs {shortfall:,} difference from own funds."
         )
-    if sanctioned is not None and sanctioned > loan_needed:
+    if plan is not None and sanctioned is not None and sanctioned > loan_needed:
         out["warnings"].append(
-            f"The bank approved Rs {sanctioned:,}, more than the Rs {loan_needed:,} needed under this plan: check the own contribution amount."
+            f"The bank approved Rs {sanctioned:,}, more than the Rs {loan_needed:,} needed with this own contribution: check the amount."
         )
-    if plan.status != "approved":
-        out["warnings"].append("This plan is waiting for a finance approver.")
-    # Stage split: the customer's own share is paid first, from the earliest stages; the loan pays the rest
+    # Stage split: the own share of the agreement cost is paid first, from the earliest stages; GST is always own
     paid = payments.position(ledger, receipts)["paid_by_stage"]
     left = own_required
     for i in ledger.schedule:
+        own_amt = min(i.amount, left)
+        left -= own_amt
+        own_part = own_amt + i.gst
         amt = i.amount + i.gst
-        own_part = min(amt, left)
-        left -= own_part
         due = ledger_svc.is_due(i, t)
-        own_paid = min(own_part, paid.get(i.seq, 0))
-        own_open = own_part - own_paid if due else 0
+        own_open = own_part - min(own_part, paid.get(i.seq, 0)) if due else 0
         out["stages"].append(
             {
                 "stage": i.name,
@@ -209,11 +222,11 @@ async def set_plan(
     if ledger is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Generate the ledger first")
     t_ = ledger_svc.totals(ledger)
-    funded = t_.schedule_amount + t_.schedule_gst
+    funded = t_.schedule_amount
     if body.own_amount > funded:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            f"The own contribution can't be more than the agreement value with GST (Rs {funded:,})",
+            f"The own contribution can't be more than the agreement cost (Rs {funded:,})",
         )
     plan = await db.get(FundingPlan, case.id)
     if plan is None:

@@ -427,6 +427,9 @@ with the official logo at the same sizes. Offline support arrives in Sprint 16.
 
 ## OCR (own contribution required) and the loan sanction letter
 
+- OCR is worked out automatically as agreement cost - bank loan (sanctioned amount, else the amount applied for; no loan:
+  the whole agreement cost), shown as the OCR amount; GST, stamp duty and other charges are the customer's own and
+  shown separately. A manually set amount (below) overrides it.
 - **OCR tab** (before Loan; `funding_plans`): the customer's own contribution as a fixed amount, entered by post-sales,
   CRM or finance and approved by a finance approver who didn't enter it; changing an approved amount needs a reason
   and keeps the earlier amount in its history. Loan needed = agreement value + GST - own contribution. Stamp duty,

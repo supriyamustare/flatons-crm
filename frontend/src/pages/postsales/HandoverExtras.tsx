@@ -28,7 +28,7 @@ export function CustomerBankDocuments({ caseId }: { caseId: number }) {
     onSuccess: (d) => toast(d.message),
   });
   if (!q.data) return null;
-  const cats = q.data.categories.filter((c) => CATEGORIES.includes(c.key));
+  const cats = CATEGORIES.map((k) => q.data!.categories.find((c) => c.key === k)).filter((c): c is NonNullable<typeof c> => !!c);  // always in this order
   const uploadable = cats.filter((c) => c.can_upload);
   const docs = q.data.documents.filter((d) => CATEGORIES.includes(d.category) && !["withdrawn", "rejected"].includes(d.approval));
   const canSend = SENDERS.includes(me.role);
@@ -36,11 +36,11 @@ export function CustomerBankDocuments({ caseId }: { caseId: number }) {
     <section aria-label="Customer and bank documents" className="mt-4 rounded-xl bg-white p-5 text-sm ring-1 ring-line">
       <h3 className="mb-2 font-semibold">Customer &amp; bank documents</h3>
       {send.isError && <div className="mb-2"><Alert>{errorMessage(send.error)}</Alert></div>}
-      {cats.map((c) => {
+      {cats.map((c, n) => {
         const rows = docs.filter((d) => d.category === c.key);
         return (
           <div key={c.key} className="border-t border-line py-2 first:border-t-0">
-            <p className="text-xs font-semibold text-muted">{c.label}</p>
+            <p className="text-xs font-semibold text-muted">{n + 1}. {c.label.replace(/^\d+\s+/, "")}</p>
             {rows.length === 0 ? <p className="text-xs text-muted">No documents yet.</p> : <ul className="mt-1 space-y-1">{rows.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-2">
                 <a href={`/api/post-sales/documents/${d.id}/file`} target="_blank" rel="noopener" className="text-forest-800 underline">{d.title}</a>
@@ -54,7 +54,7 @@ export function CustomerBankDocuments({ caseId }: { caseId: number }) {
       })}
       {uploadable.length > 0 && <form aria-label="Upload a document" className="mt-3 grid gap-2 border-t border-line pt-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(e: FormEvent) => { e.preventDefault(); up.mutate(); }}>
         {up.isError && <div className="sm:col-span-3"><Alert>{errorMessage(up.error)}</Alert></div>}
-        <SelectInput label="Folder" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Choose…</option>{uploadable.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</SelectInput>
+        <SelectInput label="Folder" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Choose…</option>{uploadable.map((c) => <option key={c.key} value={c.key}>{cats.indexOf(c) + 1}. {c.label.replace(/^\d+\s+/, "")}</option>)}</SelectInput>
         <TextInput label="Document name" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="e.g. PAN card" />
         <div className="space-y-1.5"><label htmlFor="handover-file" className="block text-sm font-medium">File</label>
           <input id="handover-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.docx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-xs file:mr-2 file:min-h-9 file:rounded-lg file:border-0 file:bg-forest-50 file:px-3" /></div>
