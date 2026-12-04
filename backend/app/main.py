@@ -22,6 +22,7 @@ from app.api import (
     comms,
     cost_sheets,
     dashboard,
+    demand_bulk,
     demands,
     floor_plans,
     followups,
@@ -129,5 +130,6 @@ app.include_router(portal.router, prefix="/api")
 app.include_router(agreement_doc.router, prefix="/api")
 app.include_router(agreement_doc.files_router, prefix="/api")
 app.include_router(receipt_doc.router, prefix="/api")
+app.include_router(demand_bulk.router, prefix="/api")
 app.include_router(receipt_doc.files_router, prefix="/api")
 app.include_router(leads.router, prefix="/api")

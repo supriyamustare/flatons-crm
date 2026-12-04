@@ -95,6 +95,20 @@ Filter by project or search by name, unit or case code; **Export CSV** downloads
 Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
 API: `GET /api/collections`, `GET /api/collections/export`. No database change.
 
+## Approve and send demands (one click, whole project)
+
+Verifying a construction milestone still drafts a demand for every booked customer, but nothing reaches the
+customer until a **CRM manager or admin** presses **Approve and send demands** in the project's **Construction
+milestones** (or **Send demands** on one verified milestone's row). A preview lists who gets which stages and how
+much, and who is on hold and why. Pressing it, for every booked customer in the project, whatever floor the flat is on:
+- every completed (verified) milestone's demand is created if missing (also for customers who booked after the
+  slab was done), approved (no separate finance approval) and issued, due the payment period from today;
+- each customer gets **one email**: the latest stage's letter, which carries the earlier unpaid stages as earlier dues;
+- customers whose agreement isn't registered yet (or whose ledger isn't approved) are held and listed;
+- demands already sent or stages already paid are skipped, so pressing it again sends nothing twice.
+The project's legal and bank details must be complete. API: `GET/POST /api/projects/{id}/demands/send-preview|send`.
+The per-demand flow (submit, approve, send) on a case's Demands tab still works as before. No database change.
+
 ## Correcting a customer's name
 
 Correct the name in Post-sales → case → **Customer** tab (Legal name) and **Save customer details**. The corrected
