@@ -9,6 +9,7 @@ import { useMilestones } from "../../hooks/useDemands";
 import { useCurrentUser } from "../../hooks/useAuth";
 import type { Milestone } from "../../hooks/useDemands";
 import { api, errorMessage, formatDateTime } from "../../lib/api";
+import { SendDemandsDialog } from "./SendDemandsDialog";
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -95,6 +96,8 @@ export function ProjectMilestones({ projectId }: { projectId: number }) {
   const [impact, setImpact] = useState("");
   const me = useCurrentUser();
   const canImpact = ["admin", "project_manager", "crm_manager"].includes(me.role);
+  const canSend = ["admin", "crm_manager"].includes(me.role);
+  const [sending, setSending] = useState<null | { id: number; name: string } | "all">(null);
   const impactAct = useMutation({
     mutationFn: async (m: Milestone) => (await api.post(`/projects/${projectId}/milestones/${m.id}${impactFor?.id === m.id ? "/impact" : "/impact/approve"}`, impactFor?.id === m.id ? { impact: impact.trim() } : undefined)).data,
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["milestones", projectId] }); toast(impactFor ? "Schedule impact recorded; waiting for approval" : "Schedule impact approved"); setImpactFor(null); },
@@ -119,8 +122,12 @@ export function ProjectMilestones({ projectId }: { projectId: number }) {
   const tone = (s: Milestone["status"]) => (s === "verified" ? "neutral" : s === "reported" ? "gold" : "muted") as "neutral" | "gold" | "muted";
   return (
     <section id="milestones" aria-labelledby="ms-h" className="relative z-30 -mx-4 mt-4 bg-paper px-4 pt-4">
-      <h2 id="ms-h" className="mb-3 font-display text-xl text-forest-900">Construction milestones</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="ms-h" className="font-display text-xl text-forest-900">Construction milestones</h2>
+        {canSend && q.data.some((m) => m.status === "verified") && <Button onClick={() => setSending("all")}>Approve and send demands</Button>}
+      </div>
       {act.isError && <div className="mb-2"><Alert>{errorMessage(act.error)}</Alert></div>}
+      {sending && <SendDemandsDialog projectId={projectId} milestone={sending === "all" ? undefined : sending} onClose={() => setSending(null)} />}
       <ul className="divide-y divide-line rounded-xl bg-white ring-1 ring-line">
         {q.data.map((m) => (
           <li key={m.name} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
@@ -146,6 +153,7 @@ export function ProjectMilestones({ projectId }: { projectId: number }) {
               {m.can_approve_impact && <Button variant="secondary" loading={act.isPending} onClick={() => impactAct.mutate(m)}>Approve impact</Button>}
               {m.can_verify && <><Button variant="secondary" loading={act.isPending} onClick={() => act.mutate({ m, kind: "verify" })}>Verify</Button>
                 <Button variant="ghost" onClick={() => setReturning(m)}>Return</Button></>}
+              {canSend && m.status === "verified" && m.id != null && <Button variant="ghost" onClick={() => setSending({ id: m.id!, name: m.name })}>Send demands</Button>}
               {m.status === "reported" && !m.can_verify && <span className="self-center text-xs text-muted">Someone other than the reporter verifies</span>}
             </div>
           </li>

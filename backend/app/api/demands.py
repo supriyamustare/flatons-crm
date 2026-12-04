@@ -417,8 +417,16 @@ async def approve(
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "The person who submitted a demand can't approve it"
         )
+    await do_approve(db, case, d, user, request)
+    await db.commit()
+    return await summary(db, case, user)
+
+
+async def do_approve(
+    db, case: PostSalesCase, d: Demand, user: User, request: Request | None
+) -> None:
     d.status, d.approved_by_id, d.approved_at = DemandStatus.approved, user.id, datetime.now(UTC)
-    d.letter = await svc.letter(db, d, case, await _ledger(db, case_id))  # frozen from here on
+    d.letter = await svc.letter(db, d, case, await _ledger(db, case.id))  # frozen from here on
     _log(
         db,
         case,
@@ -427,8 +435,6 @@ async def approve(
         request,
         {"demand": svc.code(d), "total_due": d.total_due},
     )
-    await db.commit()
-    return await summary(db, case, user)
 
 
 @router.post("/{did}/return", response_model=DemandsOut)
@@ -461,18 +467,35 @@ async def issue(
     ok, why, _ = await svc.send_gate(db, case.id, today())
     if not ok:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, why)
+    await do_issue(db, case, d, user, body.method, request)
+    await db.commit()
+    return await summary(db, case, user)
+
+
+async def do_issue(
+    db,
+    case: PostSalesCase,
+    d: Demand,
+    user: User,
+    method: IssueMethod,
+    request: Request | None,
+    send_email: bool = True,
+) -> None:
+    """Issue an approved demand: due the payment period from today; the customer is emailed unless
+    `send_email` is off (several stages sent together go in one letter: the latest, which carries the
+    earlier ones as earlier dues)."""
     d.status, d.issued_by_id, d.issued_at, d.issue_method = (
         DemandStatus.issued,
         user.id,
         datetime.now(UTC),
-        body.method,
+        method,
     )
     # Due the project's payment period (15 days by default) after it's issued to the customer
     issued_on = datetime.now(UTC).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
     d.due_date = issued_on + timedelta(days=svc.due_days(case.booking.project))
     if d.letter:
         d.letter = {**d.letter, "due_date": d.due_date.isoformat()}
-    ledger = await _ledger(db, case_id)
+    ledger = await _ledger(db, case.id)
     for item in ledger.schedule:
         if item.seq == d.stage_seq:
             item.due_date = d.due_date
@@ -482,19 +505,22 @@ async def issue(
         user,
         "demand_issued",
         request,
-        {"demand": svc.code(d), "method": body.method.value},
+        {"demand": svc.code(d), "method": method.value},
     )
-    from app.services import comms
+    if send_email:
+        from app.services import comms
 
-    await comms.emit(
-        db,
-        "demand_issued",
-        case,
-        {"stage": d.stage_name, "amount": d.total_due, "due_date": d.due_date.strftime("%d %b %Y")},
-        d.id,
-    )
-    await db.commit()
-    return await summary(db, case, user)
+        await comms.emit(
+            db,
+            "demand_issued",
+            case,
+            {
+                "stage": d.stage_name,
+                "amount": d.total_due,
+                "due_date": d.due_date.strftime("%d %b %Y"),
+            },
+            d.id,
+        )
 
 
 @router.post("/{did}/cancel", response_model=DemandsOut)
