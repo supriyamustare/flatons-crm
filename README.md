@@ -95,6 +95,13 @@ Filter by project or search by name, unit or case code; **Export CSV** downloads
 Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
 API: `GET /api/collections`, `GET /api/collections/export`. No database change.
 
+## Correcting a customer's name
+
+Correct the name in Post-sales → case → **Customer** tab (Legal name) and **Save customer details**. The corrected
+name becomes the customer's name everywhere after that: the case heading, the Post-sales list, Centralize, MIS,
+demand letters, emails, the calendar, tickets and staff notifications (it's stored on the booking). Migration
+`7632b2f95818` applies names already corrected before this change.
+
 ## Payment receipts in the company format (Receipts tab)
 
 Every **confirmed** receipt has a **Receipt** button. It opens the receipt document:

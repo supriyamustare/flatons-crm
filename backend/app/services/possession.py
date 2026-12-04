@@ -385,7 +385,7 @@ async def run_snag_reminders(db, today_: date, send) -> dict:
         n += await send(
             who,
             type="snag_overdue",
-            title=f"Overdue {s.severity} snag: {case.booking.lead.name}",
+            title=f"Overdue {s.severity} snag: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"{s.description[:120]} (due {s.due_on.isoformat()})",
             link=f"/post-sales/{case.id}?tab=possession",
         )

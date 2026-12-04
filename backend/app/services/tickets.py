@@ -268,7 +268,7 @@ async def run_escalations(db, at: datetime, notify_fn) -> dict:
                     db,
                     user_id=u.id,
                     type="ticket_escalated",
-                    title=f"Escalation level {level}: TKT-{t.id:05d}, {case.booking.lead.name}",
+                    title=f"Escalation level {level}: TKT-{t.id:05d}, {(case.booking.customer_name or case.booking.lead.name)}",
                     body=rule,
                     link=f"/service/{t.id}",
                 )

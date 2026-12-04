@@ -347,3 +347,22 @@ async def test_assigning_an_owner(login_as, db, booked):
             f"/api/post-sales/cases/{booked['case_id']}/assign", json={"owner_id": pooja.id}
         )
     ).status_code == 403
+
+
+async def test_correcting_the_name_updates_the_case_everywhere(login_as, db, booked):
+    pse, _ = await accepted(login_as, booked)
+    cid = booked["case_id"]
+    r = await pse.put(
+        f"/api/post-sales/cases/{cid}/profile", json={**PROFILE, "legal_name": "  Anita R. Desai "}
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["customer"] == "Anita R. Desai"  # the case heading
+    listed = (await pse.get("/api/post-sales/cases")).json()
+    items = listed["items"] if isinstance(listed, dict) else listed
+    assert next(c for c in items if c["id"] == cid)["customer"] == "Anita R. Desai"
+    # and the corrected name is what letters, Centralize and MIS use
+    from app.models.postsales import PostSalesCase as Case
+
+    case = await db.get(Case, cid)
+    await db.refresh(case.booking)
+    assert case.booking.customer_name == "Anita R. Desai"

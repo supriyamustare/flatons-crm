@@ -226,7 +226,7 @@ async def my_due(user: Viewer, db: DbSession) -> list[DueItem]:
                 DueItem(
                     case_id=case.id,
                     case_code=cases.code(case),
-                    customer=case.booking.lead.name,
+                    customer=(case.booking.customer_name or case.booking.lead.name),
                     reason="Follow-up due",
                     on=fu.next_follow_up_on,
                     amount=None,
@@ -241,7 +241,7 @@ async def my_due(user: Viewer, db: DbSession) -> list[DueItem]:
                     DueItem(
                         case_id=case.id,
                         case_code=cases.code(case),
-                        customer=case.booking.lead.name,
+                        customer=(case.booking.customer_name or case.booking.lead.name),
                         reason="Promise due today" if st == "open" else "Promise broken",
                         on=fu.promise_date,
                         amount=fu.promise_amount,
@@ -266,7 +266,7 @@ async def my_due(user: Viewer, db: DbSession) -> list[DueItem]:
             DueItem(
                 case_id=case.id,
                 case_code=cases.code(case),
-                customer=case.booking.lead.name,
+                customer=(case.booking.customer_name or case.booking.lead.name),
                 reason="Missed appointment",
                 on=a.follow_up_on,
                 amount=None,

@@ -124,7 +124,9 @@ class ReceiptOut(BaseModel):
     can_confirm: bool = False
     can_bounce: bool = False
     can_reverse: bool = False
-    doc_sent_at: datetime | None = None  # when its receipt document was last emailed to the customer
+    doc_sent_at: datetime | None = (
+        None  # when its receipt document was last emailed to the customer
+    )
 
 
 class StageRow(BaseModel):

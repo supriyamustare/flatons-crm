@@ -131,7 +131,7 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
             continue
         who = [case.owner_id] if case.owner_id else crm
         name, link, code = (
-            case.booking.lead.name,
+            (case.booking.customer_name or case.booking.lead.name),
             f"/post-sales/{case.id}?tab=demands",
             f"DMD-{d.id:05d}",
         )
@@ -227,7 +227,7 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
                 sent,
                 [case.owner_id, fu.by_id, *crm],
                 type="promise_broken",
-                title=f"Promise to pay broken: {case.booking.lead.name}",
+                title=f"Promise to pay broken: {(case.booking.customer_name or case.booking.lead.name)}",
                 body=f"Rs {fu.promise_amount:,} was promised by {fu.promise_date.isoformat()}",
                 link=f"/post-sales/{case.id}?tab=followups",
                 today=today,
@@ -252,7 +252,7 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
                 sent,
                 [fu.by_id or case.owner_id],
                 type="payment_follow_up_due",
-                title=f"Follow up today: {case.booking.lead.name}",
+                title=f"Follow up today: {(case.booking.customer_name or case.booking.lead.name)}",
                 body=(fu.note or "")[:200],
                 link=f"/post-sales/{case.id}?tab=followups",
                 today=today,

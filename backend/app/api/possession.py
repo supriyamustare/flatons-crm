@@ -475,7 +475,7 @@ async def request_clearance(case_id: int, request: Request, user: Viewer, db: Db
             db,
             user_id=uid,
             type="possession_clearance",
-            title=f"Finance clearance to give: {case.booking.lead.name}",
+            title=f"Finance clearance to give: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"Outstanding Rs {fin['outstanding']:,}",
             link=f"/post-sales/{case.id}?tab=possession",
         )
@@ -667,7 +667,7 @@ async def add_snag(
             db,
             user_id=owner.id,
             type="snag_assigned",
-            title=f"{body.severity.capitalize()} snag to fix by {body.due_on:%d %b}: {case.booking.lead.name}",
+            title=f"{body.severity.capitalize()} snag to fix by {body.due_on:%d %b}: {(case.booking.customer_name or case.booking.lead.name)}",
             body=body.description[:200],
             link=f"/post-sales/{case.id}?tab=possession",
         )
@@ -1043,7 +1043,7 @@ async def complete_handover(
             db,
             user_id=uid,
             type="after_sales_transfer",
-            title=f"New after-sales customer: {case.booking.lead.name}",
+            title=f"New after-sales customer: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"Possession handed over on {body.actual_possession_on:%d %b %Y}",
             link=f"/post-sales/{case.id}?tab=aftersales",
         )

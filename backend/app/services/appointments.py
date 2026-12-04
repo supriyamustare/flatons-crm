@@ -81,7 +81,7 @@ async def calendar(db: AsyncSession, user: User, start: date, days: int, mine: b
                     "kind": a.kind.value,
                     "label": LABELS[a.kind],
                     "title": a.title or LABELS[a.kind],
-                    "customer": case.booking.lead.name,
+                    "customer": (case.booking.customer_name or case.booking.lead.name),
                     "case_code": f"PSC-{case.id:05d}",
                     "starts_at": a.starts_at,
                     "duration_min": a.duration_min,
@@ -111,7 +111,7 @@ async def calendar(db: AsyncSession, user: User, start: date, days: int, mine: b
                     "kind": "registration",
                     "label": "Registration",
                     "title": f"Registration (AGR-{ag.id:05d})",
-                    "customer": case.booking.lead.name,
+                    "customer": (case.booking.customer_name or case.booking.lead.name),
                     "case_code": f"PSC-{case.id:05d}",
                     "starts_at": ag.appointment_at,
                     "duration_min": 120,
@@ -191,7 +191,7 @@ async def run_appointment_reminders(db: AsyncSession, today: date, send) -> dict
         sent = dict(a.reminders_sent or {})
         when = a.starts_at.astimezone(IST)
         name, link, label = (
-            case.booking.lead.name,
+            (case.booking.customer_name or case.booking.lead.name),
             f"/post-sales/{case.id}?tab=appointments",
             LABELS[a.kind],
         )

@@ -283,7 +283,7 @@ async def set_plan(
             db,
             user_id=uid,
             type="ocr_approval",
-            title=f"Own contribution to approve: {case.booking.lead.name}",
+            title=f"Own contribution to approve: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"Rs {body.own_amount:,}",
             link=f"/post-sales/{case.id}?tab=ocr",
         )

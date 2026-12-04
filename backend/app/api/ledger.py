@@ -528,7 +528,7 @@ async def submit(case_id: int, request: Request, user: Maker, db: DbSession) -> 
             db,
             user_id=uid,
             type="ledger_approval",
-            title=f"Ledger to approve: {case.booking.lead.name}",
+            title=f"Ledger to approve: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"{cases.code(case)} ledger (version {ledger.version}) is waiting for approval",
             link=f"/post-sales/{case.id}?tab=ledger",
         )
@@ -576,7 +576,7 @@ async def approve(case_id: int, request: Request, user: Checker, db: DbSession) 
             db,
             user_id=ledger.submitted_by_id,
             type="ledger_approved",
-            title=f"Ledger approved: {case.booking.lead.name}",
+            title=f"Ledger approved: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"{cases.code(case)} version {ledger.version}",
             link=f"/post-sales/{case.id}?tab=ledger",
         )
@@ -597,7 +597,7 @@ async def return_ledger(
             db,
             user_id=ledger.submitted_by_id,
             type="ledger_returned",
-            title=f"Ledger returned: {case.booking.lead.name}",
+            title=f"Ledger returned: {(case.booking.customer_name or case.booking.lead.name)}",
             body=body.reason,
             link=f"/post-sales/{case.id}?tab=ledger",
         )

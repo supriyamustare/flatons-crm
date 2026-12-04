@@ -411,7 +411,7 @@ async def request_cancellation(
             db,
             user_id=uid,
             type="cancellation_review",
-            title=f"Cancellation to review: {case.booking.lead.name}",
+            title=f"Cancellation to review: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"{code(c)}: {REASONS[body.reason_code]}",
             link=f"/post-sales/{case.id}?tab=cancellation",
         )
