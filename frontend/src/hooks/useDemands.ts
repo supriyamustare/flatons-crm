@@ -10,10 +10,11 @@ export interface Demand {
   issued_on?: string | null; days_passed?: number | null; period_days?: number | null; can_follow_up?: boolean;
   follow_ups?: { sent_at: string; by: string | null; days_passed: number; days_left: number; status: string | null; reason: string | null }[]; note: string | null; cancel_reason: string | null;
   issue_method: IssueMethod | null; prepared_by: UserBrief | null; submitted_by: UserBrief | null; approved_by: UserBrief | null; issued_by: UserBrief | null;
-  issued_at: string | null; supersedes: string | null; can_submit: boolean; can_approve: boolean; can_issue: boolean; can_cancel: boolean;
+  issued_at: string | null; supersedes: string | null; can_submit: boolean; can_approve: boolean; can_issue: boolean; waiting_for_agreement?: boolean; can_cancel: boolean;
 }
 export interface Demands {
   demands: Demand[]; can_create: { seq: number; name: string; outstanding: number }[]; ledger_approved: boolean;
+  send_ready?: boolean; send_blocked?: string | null; agreement_date?: string | null;
   readiness: { ready: boolean; missing: string[] } | null;
 }
 export interface Milestone {

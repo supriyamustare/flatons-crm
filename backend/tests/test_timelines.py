@@ -7,7 +7,7 @@ from app.models.lead import Lead, LeadStatus
 from app.models.ledger import Ledger
 from app.services.followups import run_reminders
 from tests import test_ledger
-from tests.test_demands import approved_ledger, project_id, report
+from tests.test_demands import approved_ledger, project_id, register_agreement, report
 from tests.test_ledger import TODAY
 
 case = test_ledger.case
@@ -96,6 +96,7 @@ async def test_demands_are_due_15_days_after_issue(login_as, db, case):
     await db.commit()
     await fin.post(f"/api/post-sales/cases/{case}/demands/{d.id}/submit")
     await chk.post(f"/api/post-sales/cases/{case}/demands/{d.id}/approve")
+    await register_agreement(db, case)
     r = await fin.post(
         f"/api/post-sales/cases/{case}/demands/{d.id}/issue", json={"method": "email"}
     )

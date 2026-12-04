@@ -93,6 +93,9 @@ class DemandOut(BaseModel):
     can_submit: bool = False
     can_approve: bool = False
     can_issue: bool = False
+    waiting_for_agreement: bool = (
+        False  # approved, held until the agreement is registered and its date comes
+    )
     can_cancel: bool = False
 
 
@@ -101,6 +104,11 @@ class DemandsOut(BaseModel):
     can_create: list[dict]  # demanded stages without a live demand: {"seq", "name", "outstanding"}
     readiness: doc_readiness.Readiness | None = None
     ledger_approved: bool = False
+    send_ready: bool = (
+        False  # the agreement is registered and its date has come: letters can go out
+    )
+    send_blocked: str | None = None  # why demand letters can't be sent yet
+    agreement_date: date | None = None
 
 
 async def _case(db: DbSession, case_id: int) -> PostSalesCase:
@@ -122,6 +130,7 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
         return DemandsOut(demands=[], can_create=[], readiness=readiness)
     await db.refresh(ledger)
     t = today()
+    send_ok, send_why, agr_date = await svc.send_gate(db, case.id, t)
     receipts = await svc.receipts_for(db, case.id)
     paid = payments.position(ledger, receipts)["paid_by_stage"]
     rows = list(
@@ -235,7 +244,10 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
                 can_approve=user.role in LEDGER_CHECKERS
                 and d.status == DemandStatus.pending_approval
                 and d.submitted_by_id != user.id,
-                can_issue=user.role in ISSUERS and d.status == DemandStatus.approved,
+                can_issue=user.role in ISSUERS and d.status == DemandStatus.approved and send_ok,
+                waiting_for_agreement=user.role in ISSUERS
+                and d.status == DemandStatus.approved
+                and not send_ok,
                 can_cancel=user.role in LEDGER_CHECKERS
                 and d.status
                 in (
@@ -267,6 +279,9 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
         can_create=creatable,
         readiness=readiness,
         ledger_approved=ledger.status == LedgerStatus.approved,
+        send_ready=send_ok,
+        send_blocked=send_why,
+        agreement_date=agr_date,
     )
 
 
@@ -443,6 +458,9 @@ async def issue(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Only an approved demand can be issued"
         )
+    ok, why, _ = await svc.send_gate(db, case.id, today())
+    if not ok:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, why)
     d.status, d.issued_by_id, d.issued_at, d.issue_method = (
         DemandStatus.issued,
         user.id,

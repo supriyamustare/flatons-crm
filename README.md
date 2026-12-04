@@ -95,6 +95,19 @@ Filter by project or search by name, unit or case code; **Export CSV** downloads
 Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
 API: `GET /api/collections`, `GET /api/collections/export`. No database change.
 
+## Demand letters wait for the registered agreement
+
+Demands are still raised at every stage (a verified construction milestone drafts them) and go through
+submit and approve as before. But **Send to customer** stays off until the case's agreement is
+**registered and its registration date has come**. Until then:
+- the Demands tab shows "Demand letters are on hold" with the reason, and each approved demand shows a
+  greyed-out **Send to customer** with "Waits for the registered agreement";
+- the server refuses to send (`POST …/demands/{id}/issue` returns 422 with the reason);
+- the verified stage counts as demanded but gets **no due date**, so it can't turn overdue in the ledger,
+  Centralize, MIS or the portal; the 15-day payment period starts when the letter is sent.
+This matches RERA practice: up to 10% is taken at booking against receipts; stage demands follow the
+registered agreement. No database change.
+
 ## Project page: booked flats
 
 Each project page shows a **Booked flats** box above the building grid: how many flats are booked out of the total,

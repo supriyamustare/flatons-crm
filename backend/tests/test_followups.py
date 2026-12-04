@@ -8,7 +8,7 @@ from app.models.demand import Demand
 from app.models.followup import PaymentFollowUp
 from app.services.followups import run_reminders
 from tests import test_ledger
-from tests.test_demands import BANK, LEGAL, approved_ledger, project_id, report
+from tests.test_demands import BANK, LEGAL, approved_ledger, project_id, register_agreement, report
 from tests.test_ledger import TODAY
 
 case = test_ledger.case
@@ -29,6 +29,7 @@ async def issued_demand(login_as, db, case_id):
     d = (await fin.get(f"/api/post-sales/cases/{case_id}/demands")).json()["demands"][0]
     await fin.post(f"/api/post-sales/cases/{case_id}/demands/{d['id']}/submit")
     await chk.post(f"/api/post-sales/cases/{case_id}/demands/{d['id']}/approve")
+    await register_agreement(db, case_id)
     await crm.post(
         f"/api/post-sales/cases/{case_id}/demands/{d['id']}/issue", json={"method": "email"}
     )

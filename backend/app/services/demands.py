@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import decrypt
+from app.models.agreement import Agreement, AgreementStatus
 from app.models.booking import Booking, BookingStatus
 from app.models.demand import Demand
 from app.models.ledger import Ledger, LedgerStatus, TriggerType
@@ -23,6 +24,30 @@ from app.services.cost_sheet import merged
 
 def due_days(project: Project) -> int:
     return int(merged(project.cost_sheet, None).get("demand_due_days", 15))
+
+
+async def send_gate(
+    db: AsyncSession, case_id: int, today: date
+) -> tuple[bool, str | None, date | None]:
+    """Demand letters go to the customer only once the agreement is registered and its date has come.
+
+    Demands are still drafted and approved at every stage before that; they wait, approved, until then.
+    Returns (can send, why not, the agreement's registration date).
+    """
+    a = await db.scalar(
+        select(Agreement)
+        .where(Agreement.case_id == case_id, Agreement.status != AgreementStatus.cancelled)
+        .order_by(Agreement.id.desc())
+    )
+    if a is None or a.registered_on is None:
+        return False, "Demand letters can be sent once the agreement is registered.", None
+    if a.registered_on > today:
+        return (
+            False,
+            f"Demand letters can be sent from the agreement date, {a.registered_on:%d %b %Y}.",
+            a.registered_on,
+        )
+    return True, None, a.registered_on
 
 
 def milestone_names(project: Project) -> list[str]:
@@ -98,7 +123,8 @@ async def apply_milestone(
     db: AsyncSession, milestone: ProjectMilestone, project: Project, actor: User, today: date
 ) -> dict:
     """Every live booking in the project: stages for this milestone become demanded today, due after the project's
-    payment period. A draft demand is created where the ledger is approved."""
+    payment period (only once the agreement is registered; before that, due when the letter is sent).
+    A draft demand is created where the ledger is approved."""
     due = today + timedelta(days=due_days(project))
     summary = {"cases": 0, "demands": 0, "ledgers_not_approved": 0}
     rows = await db.execute(
@@ -123,8 +149,11 @@ async def apply_milestone(
         if not hit:
             continue
         summary["cases"] += 1
+        # Before the agreement is registered the letter can't be sent, so the stage gets no due date
+        # yet (it can't fall overdue); it gets one when the demand letter is sent.
+        can_send, _, _ = await send_gate(db, case.id, today)
         for i in hit:
-            i.demanded_on, i.due_date = today, due
+            i.demanded_on, i.due_date = today, (due if can_send else None)
         cases.event(
             db,
             case,

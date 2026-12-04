@@ -19,6 +19,23 @@ LEGAL = {
     "signatory_designation": "Designated Partner",
     "gstin": "27ABCFA1234K1ZP",
 }
+
+
+async def register_agreement(db, case_id, on=None):
+    """A registered agreement: demand letters can only be sent to the customer from its date."""
+    from app.models.agreement import Agreement, AgreementStatus
+
+    db.add(
+        Agreement(
+            case_id=case_id,
+            status=AgreementStatus.registered,
+            executed_on=on or TODAY,
+            registered_on=on or TODAY,
+        )
+    )
+    await db.commit()
+
+
 BANK = {
     "bank_name": "HDFC Bank",
     "account_holder_name": "Avnee Estates LLP Habitat A/c",
@@ -108,7 +125,8 @@ async def test_verifying_demands_the_stage_and_drafts_demands(login_as, db, case
     )
     led = (await crm.get(f"/api/post-sales/cases/{case}/ledger")).json()
     plinth = next(i for i in led["schedule"] if i["name"] == "Plinth")
-    assert plinth["due_date"] == (TODAY + timedelta(days=15)).isoformat() and plinth["is_due"]
+    # No registered agreement yet: demanded, but no due date until the letter is sent (can't fall overdue)
+    assert plinth["due_date"] is None and plinth["is_due"]
     # Demanded now (the booking receipt isn't confirmed, so the booking stage is still owed too); not overdue yet
     assert (
         led["balances"]["currently_demanded"] == (PAID + 3_225) + PLINTH
@@ -203,6 +221,7 @@ async def test_demand_approval_letter_issue_and_reissue(login_as, db, case):
         "developer"
     ]["name"] == "Avnee Estates LLP"
     pse, _ = await login_as(Role.postsales_exec)
+    await register_agreement(db, case)
     r = await pse.post(
         f"/api/post-sales/cases/{case}/demands/{d['id']}/issue", json={"method": "email"}
     )
@@ -241,6 +260,7 @@ async def test_creating_a_demand_by_hand(login_as, case):
 
 async def test_ledger_edits_keep_milestone_dates(login_as, db, case):
     fin, chk = await approved_ledger(login_as, case)
+    await register_agreement(db, case)
     pid = await project_id(db, case)
     site, _ = await login_as(Role.site)
     crm, _ = await login_as(Role.crm_manager)
@@ -286,3 +306,78 @@ async def test_post_sales_staff_can_see_floor_plans(login_as, db, case, role):
     assert (
         await c.get(f"/api/projects/{await project_id(db, case)}/floor-plans")
     ).status_code == 200
+
+
+async def test_demand_letters_wait_for_the_registered_agreement(login_as, db, case):
+    """Demands are drafted and approved at every stage, but go to the customer only once the
+    agreement is registered and its date has come."""
+    fin, chk = await approved_ledger(login_as, case)
+    pid = await project_id(db, case)
+    admin, _ = await login_as(Role.admin)
+    await admin.put(f"/api/projects/{pid}/legal", json=LEGAL)
+    await admin.put(f"/api/projects/{pid}/bank", json=BANK)
+    site, _ = await login_as(Role.site)
+    crm, _ = await login_as(Role.crm_manager)
+    m = (await report(site, pid)).json()
+    await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
+    url = f"/api/post-sales/cases/{case}/demands"
+    d = (await fin.get(url)).json()["demands"][0]
+    await fin.post(f"{url}/{d['id']}/submit")
+    data = (await chk.post(f"{url}/{d['id']}/approve")).json()
+    d = data["demands"][0]
+    # Approved, but no agreement yet: held, and the server refuses to send it
+    data = (await crm.get(url)).json()
+    d = data["demands"][0]
+    assert (
+        d["status"] == "approved" and d["can_issue"] is False and d["waiting_for_agreement"] is True
+    )
+    assert data["send_ready"] is False and "registered" in data["send_blocked"]
+    r = await crm.post(f"{url}/{d['id']}/issue", json={"method": "email"})
+    assert r.status_code == 422 and "agreement is registered" in r.text
+    # An agreement in progress (not registered) still holds it
+    from app.models.agreement import Agreement, AgreementStatus
+
+    a = Agreement(case_id=case, status=AgreementStatus.execution_prep)
+    db.add(a)
+    await db.commit()
+    assert (await crm.post(f"{url}/{d['id']}/issue", json={"method": "email"})).status_code == 422
+    # Registered with a future date: held until that date
+    a.status, a.executed_on, a.registered_on = (
+        AgreementStatus.registered,
+        TODAY + timedelta(days=2),
+        TODAY + timedelta(days=2),
+    )
+    await db.commit()
+    data = (await crm.get(url)).json()
+    assert (
+        data["send_ready"] is False
+        and (TODAY + timedelta(days=2)).strftime("%d %b %Y") in data["send_blocked"]
+    )
+    assert (await crm.post(f"{url}/{d['id']}/issue", json={"method": "email"})).status_code == 422
+    # The agreement date has come: it can be sent
+    a.executed_on = a.registered_on = TODAY
+    await db.commit()
+    data = (await crm.get(url)).json()
+    d = data["demands"][0]
+    assert (
+        data["send_ready"] is True
+        and d["can_issue"] is True
+        and d["waiting_for_agreement"] is False
+    )
+    r = await crm.post(f"{url}/{d['id']}/issue", json={"method": "email"})
+    assert r.status_code == 200 and r.json()["demands"][0]["status"] == "issued"
+
+
+async def test_with_a_registered_agreement_the_stage_is_due_after_the_payment_period(
+    login_as, db, case
+):
+    await approved_ledger(login_as, case)
+    await register_agreement(db, case, on=TODAY - timedelta(days=5))
+    pid = await project_id(db, case)
+    pm, _ = await login_as(Role.project_manager)
+    m = (await report(pm, pid)).json()
+    crm, _ = await login_as(Role.crm_manager)
+    await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
+    led = (await crm.get(f"/api/post-sales/cases/{case}/ledger")).json()
+    plinth = next(i for i in led["schedule"] if i["name"] == "Plinth")
+    assert plinth["due_date"] == (TODAY + timedelta(days=15)).isoformat()
