@@ -1,12 +1,13 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Plus, Printer, Trash2 } from "lucide-react";
+import { FileText, Plus, Printer, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Modal, SelectInput, TextArea, TextInput, cx } from "../../components/ui";
 import { useToast } from "../../components/Toast";
 import { inr } from "../../hooks/useLedger";
 import { MODE_LABELS, statusLabel, useReceiptAction, useReceipts } from "../../hooks/useReceipts";
 import type { Match, Receipt, ReceiptMode, Receipts } from "../../hooks/useReceipts";
 import { errorMessage, formatDateTime } from "../../lib/api";
+import { ReceiptDocDialog } from "./ReceiptDocDialog";
 
 const num = (v: string) => Math.round(Number(v.replace(/[,₹\s]/g, "")) || 0);
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -128,7 +129,7 @@ function VoidDialog({ r, kind, caseId, onClose }: { r: Receipt; kind: "bounce" |
 export function ReceiptsTab({ caseId }: { caseId: number }) {
   const q = useReceipts(caseId);
   const act = useReceiptAction(caseId); const toast = useToast();
-  const [open, setOpen] = useState<null | { kind: "record" } | { kind: "match" | "bounce" | "reverse"; r: Receipt }>(null);
+  const [open, setOpen] = useState<null | { kind: "record" } | { kind: "match" | "bounce" | "reverse" | "doc"; r: Receipt }>(null);
   if (q.isPending) return <div className="h-40 animate-pulse rounded-xl bg-white" />;
   if (q.isError) return <Alert>{errorMessage(q.error)}</Alert>;
   const d = q.data;
@@ -164,7 +165,7 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
                 <td className={cx("px-3 py-2 text-right tabular-nums", (r.status === "bounced" || r.status === "reversed") && "line-through")}>{inr(r.amount)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{r.status === "bounced" || r.status === "reversed" ? <span aria-label="Not counted">—</span> : <>{inr(r.matched)}
                   {r.matched < r.amount && <span className="block text-xs text-muted">{inr(r.amount - r.matched)} advance</span>}</>}</td>
-                <td className="px-3 py-2"><Badge tone={tone(r.status)}>{statusLabel(r)}</Badge>
+                <td className="px-3 py-2"><Badge tone={tone(r.status)}>{statusLabel(r)}</Badge>{r.doc_sent_at && <> <Badge tone="gold">Receipt sent</Badge></>}
                   <span className="block text-xs text-muted">by {r.recorded_by?.full_name ?? "—"}{r.confirmed_by ? `; confirmed by ${r.confirmed_by.full_name}` : ""}</span></td>
                 <td className="px-3 py-2"><div className="flex flex-wrap justify-end gap-1">
                   {r.can_match && <Button variant="ghost" onClick={() => setOpen({ kind: "match", r })}>Match</Button>}
@@ -172,6 +173,7 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
                   {r.status === "recorded" && !r.can_confirm && <span className="self-center text-xs text-muted">Waiting for a finance approver</span>}
                   {r.can_bounce && <Button variant="ghost" onClick={() => setOpen({ kind: "bounce", r })}>Bounced</Button>}
                   {r.can_reverse && <Button variant="ghost" onClick={() => setOpen({ kind: "reverse", r })}>{r.status === "recorded" ? "Reject" : "Reverse"}</Button>}
+                  {r.status === "confirmed" && <Button variant="ghost" onClick={() => setOpen({ kind: "doc", r })}><FileText className="size-4" aria-hidden />Receipt</Button>}
                 </div></td>
               </tr>
             ))}
@@ -189,6 +191,7 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
         </table>
       </div>
       {open?.kind === "record" && <RecordReceipt d={d} caseId={caseId} onClose={() => setOpen(null)} />}
+      {open?.kind === "doc" && <ReceiptDocDialog caseId={caseId} rid={open.r.id} receiptNo={open.r.receipt_no} onClose={() => setOpen(null)} />}
       {open?.kind === "match" && <Rematch d={d} r={open.r} caseId={caseId} onClose={() => setOpen(null)} />}
       {(open?.kind === "bounce" || open?.kind === "reverse") && <VoidDialog r={open.r} kind={open.kind} caseId={caseId} onClose={() => setOpen(null)} />}
       <p className="text-xs text-muted">Recorded {d.receipts.length} receipts. Times shown in IST{d.receipts[0] ? `; latest recorded ${formatDateTime(d.receipts[0].recorded_at)}` : ""}.</p>

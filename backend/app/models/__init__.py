@@ -77,6 +77,7 @@ from app.models.project_update import (
     ProjectUpdatePhoto,
     UpdateStatus,
 )
+from app.models.receipt_doc import ReceiptDoc
 from app.models.task import FollowUpTask, TaskStatus, TaskType
 from app.models.ticket import (
     ClosureReason,
@@ -96,6 +97,7 @@ from app.models.visit import InterestLevel, SiteVisit, VisitSource, VisitStatus
 
 __all__ = [
     "AgreementDoc",
+    "ReceiptDoc",
     "DemandFollowUp",
     "UnitFile",
     "FundingPlan",
