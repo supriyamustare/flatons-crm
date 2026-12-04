@@ -95,6 +95,28 @@ Filter by project or **agreement year** (or "No agreement yet"), or search by na
 Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
 API: `GET /api/collections`, `GET /api/collections/export`. No database change.
 
+## Interest on late payment and the architect's certificate (demands)
+
+**Interest** (the company's formula sheet) is worked out on every demand letter for earlier stages that are past
+their due date and not fully paid:
+- own contribution unpaid × (base rate + margin, default 8.95% + 2% = 10.95% a year) ÷ 365 × days late;
+- GST unpaid × 18% a year ÷ 365 × days late.
+Only the customer's own share of a stage (the OCR split) attracts interest; the bank loan's share doesn't. Own
+payments clear a stage's consideration first, then its GST. The rates are in the project's **Cost sheet settings**
+(Interest on late payment). The letter shows a table per late stage, the total interest and the total payable
+including interest; the demand email adds one sentence with the interest. Interest is worked out as of the day the
+demand is sent. It is shown and payable, not yet booked into the ledger as a charge.
+
+**Architect's certificate**: on the project's **Construction milestones**, a project manager, CRM manager or admin
+uploads the architect's certificate (PDF) for each reported or verified milestone (**Upload architect's
+certificate**; uploading again replaces it). A milestone's demand can't be sent until its certificate is there
+(the Demands tab says "Waits for the architect's certificate"; the one-click send preview lists the milestones
+still waiting). The demand email carries the certificate as a PDF attachment; when several stages go to a
+customer in one email, their certificates are merged into one PDF.
+
+After deploying, approve the new **"Demand issued"** email wording under **Communications** (it mentions the
+interest and the attached certificate). Migration `7ef754171274`. New dependency: `pypdf`.
+
 ## Approve and send demands (one click, whole project)
 
 Verifying a construction milestone still drafts a demand for every booked customer, but nothing reaches the

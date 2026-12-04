@@ -6,7 +6,7 @@ import { inr } from "../../hooks/useLedger";
 import { api, errorMessage } from "../../lib/api";
 
 interface Row { case_id: number; case_code: string; customer: string; unit: string; stages: string[]; total: number; reason: string | null }
-interface Preview { to_send: Row[]; held: Row[]; customers: number; demands: number; message?: string; sent?: number }
+interface Preview { missing_certificates?: string[]; to_send: Row[]; held: Row[]; customers: number; demands: number; message?: string; sent?: number }
 
 /** Approve and send the demands of completed milestones to every booked customer, after a preview. */
 export function SendDemandsDialog({ projectId, milestone, onClose }: { projectId: number; milestone?: { id: number; name: string }; onClose: () => void }) {
@@ -34,6 +34,8 @@ export function SendDemandsDialog({ projectId, milestone, onClose }: { projectId
                     <td className="px-2 py-1.5">{r.stages.join(", ")}</td><td className="px-2 py-1.5 text-right tabular-nums">{inr(r.total)}</td></tr>))}</tbody>
               </table>
             </div>)}
+          {(p.missing_certificates?.length ?? 0) > 0 && <p role="note" aria-label="Certificates needed" className="rounded-lg bg-paper p-3 ring-1 ring-gold-500">
+            <b>Waiting for the architect’s certificate:</b> {p.missing_certificates!.join(", ")}. Upload it on the milestone to send those demands.</p>}
           {p.held.length > 0 && <div className="rounded-lg bg-paper p-3 ring-1 ring-gold-500" role="note" aria-label="On hold">
             <p className="font-semibold">On hold, not sent ({p.held.length})</p>
             <ul className="mt-1 space-y-1 text-xs">{p.held.map((r) => <li key={r.case_id}><b>{r.customer}</b> (Unit {r.unit}){r.stages.length ? `: ${r.stages.join(", ")}` : ""} — {r.reason}</li>)}</ul>

@@ -73,6 +73,7 @@ async def _plan(db, project: Project, milestone: ProjectMilestone | None) -> lis
             "unit": b.unit.unit_no,
             "stages": [],
             "held": None,
+            "no_certificate": [],
             "case": case,
             "ledger": ledger,
         }
@@ -106,6 +107,10 @@ async def _plan(db, project: Project, milestone: ProjectMilestone | None) -> lis
             )
             if unpaid <= 0:
                 continue  # already paid; nothing to demand
+            _, miss = await svc.certificates(db, project.id, ledger, [i.seq])
+            if miss:
+                row["no_certificate"].extend(x for x in miss if x not in row["no_certificate"])
+                continue  # held until the architect's certificate is uploaded
             row["stages"].append({"seq": i.seq, "name": i.name, "amount": unpaid, "demand": d})
         if row["stages"]:
             ok, why, _ = await svc.send_gate(db, case.id, today)
@@ -127,7 +132,9 @@ def _view(plan: list[dict]) -> dict:
         "total": sum(s["amount"] for s in r["stages"]),
         "reason": r["held"],
     }
+    missing = sorted({x for r in plan for x in r["no_certificate"]})
     return {
+        "missing_certificates": missing,  # milestones whose demands wait for the architect's certificate
         "to_send": [brief(r) for r in send],
         "held": [brief(r) for r in held],
         "customers": len(send),
@@ -178,6 +185,8 @@ async def send(
             continue
         case, ledger = r["case"], r["ledger"]
         last = len(r["stages"]) - 1
+        found, _ = await svc.certificates(db, project.id, ledger, [st["seq"] for st in r["stages"]])
+        attachment = svc.certificate_attachment(found)
         items = {i.seq: i for i in ledger.schedule}
         for st in r["stages"]:
             if items[st["seq"]].demanded_on is None:  # booked after the milestone was verified
@@ -199,7 +208,14 @@ async def send(
                 d.submitted_at = d.submitted_at or datetime.now(UTC)
                 await dapi.do_approve(db, case, d, user, request)
             await dapi.do_issue(
-                db, case, d, user, IssueMethod.email, request, send_email=(n == last)
+                db,
+                case,
+                d,
+                user,
+                IssueMethod.email,
+                request,
+                send_email=(n == last),
+                attachment=attachment,
             )
             sent += 1
     view = _view(plan)

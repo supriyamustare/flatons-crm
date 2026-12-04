@@ -88,6 +88,16 @@ class ProjectMilestone(TimestampMixin, Base):
         BigInteger, ForeignKey("users.id", ondelete="SET NULL")
     )
     impact_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The architect's certificate for the completed work (PDF): attached to every demand for this milestone,
+    # which can't be sent without it
+    architect_cert_path: Mapped[str | None] = mapped_column(
+        String(255)
+    )  # under FILE_STORAGE_PATH/milestones
+    architect_cert_name: Mapped[str | None] = mapped_column(String(150))
+    architect_cert_by_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    architect_cert_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     evidence: Mapped[list["MilestoneEvidence"]] = relationship(
         lazy="selectin", cascade="all, delete-orphan", order_by="MilestoneEvidence.id"

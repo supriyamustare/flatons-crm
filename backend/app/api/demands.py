@@ -13,8 +13,8 @@ from app.models.project import Project
 from app.models.user import LEDGER_CHECKERS, LEDGER_MAKERS, LEDGER_VIEWERS, Role, User
 from app.schemas.common import PlainText
 from app.schemas.user import UserBrief
+from app.services import demand_interest, doc_readiness, payments
 from app.services import demands as svc
-from app.services import doc_readiness, payments
 from app.services import ledger as ledger_svc
 from app.services import postsales as cases
 from app.services.audit import log_audit
@@ -96,6 +96,9 @@ class DemandOut(BaseModel):
     waiting_for_agreement: bool = (
         False  # approved, held until the agreement is registered and its date comes
     )
+    needs_certificate: str | None = (
+        None  # the milestone whose architect's certificate is still missing
+    )
     can_cancel: bool = False
 
 
@@ -145,6 +148,13 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
     users = {u.id: u for u in await db.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
     brief = lambda uid: UserBrief.model_validate(users[uid]) if uid in users else None  # noqa: E731
     codes = {d.id: svc.code(d) for d in rows}
+    missing_cert: dict[int, str] = {}
+    for d0 in rows:
+        if d0.status in (DemandStatus.issued, DemandStatus.cancelled):
+            continue
+        _, miss = await svc.certificates(db, case.booking.project_id, ledger, [d0.stage_seq])
+        if miss:
+            missing_cert[d0.id] = miss[0]
     from app.models.comms import CommMessage
     from app.models.demand_followup import DemandFollowUp
 
@@ -244,7 +254,13 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
                 can_approve=user.role in LEDGER_CHECKERS
                 and d.status == DemandStatus.pending_approval
                 and d.submitted_by_id != user.id,
-                can_issue=user.role in ISSUERS and d.status == DemandStatus.approved and send_ok,
+                can_issue=user.role in ISSUERS
+                and d.status == DemandStatus.approved
+                and send_ok
+                and not missing_cert.get(d.id),
+                needs_certificate=missing_cert.get(d.id)
+                if d.status != DemandStatus.cancelled
+                else None,
                 waiting_for_agreement=user.role in ISSUERS
                 and d.status == DemandStatus.approved
                 and not send_ok,
@@ -467,7 +483,14 @@ async def issue(
     ok, why, _ = await svc.send_gate(db, case.id, today())
     if not ok:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, why)
-    await do_issue(db, case, d, user, body.method, request)
+    found, missing = await svc.certificates(
+        db, case.booking.project_id, await _ledger(db, case.id), [d.stage_seq]
+    )
+    if missing:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, svc.missing_message(missing))
+    await do_issue(
+        db, case, d, user, body.method, request, attachment=svc.certificate_attachment(found)
+    )
     await db.commit()
     return await summary(db, case, user)
 
@@ -480,6 +503,8 @@ async def do_issue(
     method: IssueMethod,
     request: Request | None,
     send_email: bool = True,
+    attachment: tuple[str, str] | None = None,
+    extra_ctx: dict | None = None,
 ) -> None:
     """Issue an approved demand: due the payment period from today; the customer is emailed unless
     `send_email` is off (several stages sent together go in one letter: the latest, which carries the
@@ -493,9 +518,11 @@ async def do_issue(
     # Due the project's payment period (15 days by default) after it's issued to the customer
     issued_on = datetime.now(UTC).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
     d.due_date = issued_on + timedelta(days=svc.due_days(case.booking.project))
-    if d.letter:
-        d.letter = {**d.letter, "due_date": d.due_date.isoformat()}
     ledger = await _ledger(db, case.id)
+    # interest on earlier dues paid late, as on the day it's sent
+    interest = await demand_interest.block(db, case, ledger, d.stage_seq, issued_on)
+    if d.letter:
+        d.letter = {**d.letter, "due_date": d.due_date.isoformat(), "interest": interest}
     for item in ledger.schedule:
         if item.seq == d.stage_seq:
             item.due_date = d.due_date
@@ -518,8 +545,11 @@ async def do_issue(
                 "stage": d.stage_name,
                 "amount": d.total_due,
                 "due_date": d.due_date.strftime("%d %b %Y"),
+                "interest_note": demand_interest.note(interest),
+                **(extra_ctx or {}),
             },
             d.id,
+            attachment=attachment,
         )
 
 

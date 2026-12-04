@@ -93,6 +93,8 @@ export function DemandsTab({ caseId }: { caseId: number }) {
                     <Button variant="secondary" onClick={() => setOpen({ kind: "return", d })}>Return</Button></>}
                   {d.status === "pending_approval" && !d.can_approve && <span className="self-center text-xs text-muted">Waiting for a finance approver</span>}
                   {d.can_issue && <Button onClick={() => setOpen({ kind: "issue", d })}>Send to customer</Button>}
+                  {d.status === "approved" && d.needs_certificate && !d.waiting_for_agreement && <><Button disabled aria-describedby={`cert-${d.id}`}>Send to customer</Button>
+                    <span id={`cert-${d.id}`} className="self-center text-xs text-muted">Waits for the architect’s certificate for {d.needs_certificate}</span></>}
                   {d.waiting_for_agreement && <Button disabled title={data.send_blocked ?? undefined} aria-describedby={`hold-${d.id}`}>Send to customer</Button>}
                   {d.waiting_for_agreement && <span id={`hold-${d.id}`} className="self-center text-xs text-muted">Waits for the registered agreement{data.agreement_date ? ` (${data.agreement_date})` : ""}</span>}
                   {d.can_cancel && <Button variant="ghost" onClick={() => setOpen({ kind: "cancel", d })}>Cancel…</Button>}

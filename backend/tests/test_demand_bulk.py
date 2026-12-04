@@ -1,5 +1,6 @@
 """One click (CRM manager or admin): every completed milestone's demand is approved and sent to every booked customer."""
 
+import pytest
 from sqlalchemy import func, select
 
 from app.models import PostSalesCase, Role
@@ -11,6 +12,7 @@ from tests.test_demands import BANK, LEGAL, approved_ledger, project_id, registe
 from tests.test_ledger import PAID, PRICE, TODAY
 
 case = test_ledger.case
+pytestmark = pytest.mark.certificates  # the architect's certificate is required here
 
 
 async def second_customer(db, login_as, case_id, floor=15, name="Rohit Patil", mobile="9000000002"):
@@ -57,7 +59,31 @@ async def second_customer(db, login_as, case_id, floor=15, name="Rohit Patil", m
     return cid
 
 
-async def setup(db, login_as, case_id, milestones=("Plinth", "1st Slab")):
+def _pdf() -> bytes:
+    import io
+
+    from pypdf import PdfWriter
+
+    w = PdfWriter()
+    w.add_blank_page(width=200, height=200)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
+
+CERT = _pdf()
+
+
+async def upload_certificate(c, pid, mid, name="Plinth"):
+    r = await c.post(
+        f"/api/projects/{pid}/milestones/{mid}/architect-certificate",
+        files={"file": (f"{name} architect certificate.pdf", CERT, "application/pdf")},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def setup(db, login_as, case_id, milestones=("Plinth", "1st Slab"), certify=True):
     from app.models.comms import CommTemplate
     from app.services import comms
 
@@ -88,6 +114,8 @@ async def setup(db, login_as, case_id, milestones=("Plinth", "1st Slab")):
             await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
         ).status_code == 200
         ids[name] = m["id"]
+        if certify:
+            await upload_certificate(crm, pid, m["id"], name)
     return pid, other, crm, ids
 
 

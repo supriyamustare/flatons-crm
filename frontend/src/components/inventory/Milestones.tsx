@@ -85,6 +85,23 @@ function ReportDialog({ projectId, m, onClose }: { projectId: number; m: Milesto
   );
 }
 
+/** Upload (or replace) the architect's certificate for a milestone: a PDF, attached to its demands. */
+function CertificateUpload({ projectId, m }: { projectId: number; m: Milestone }) {
+  const qc = useQueryClient(); const toast = useToast();
+  const up = useMutation({
+    mutationFn: async (file: File) => { const f = new FormData(); f.append("file", file); return (await api.post(`/projects/${projectId}/milestones/${m.id}/architect-certificate`, f)).data; },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["milestones", projectId] }); toast(`Architect’s certificate saved for ${m.name}`); },
+    onError: (e) => toast(errorMessage(e)),
+  });
+  return (
+    <label className="inline-flex min-h-10 cursor-pointer items-center rounded-lg px-3 text-sm text-forest-800 ring-1 ring-line hover:bg-forest-50">
+      {up.isPending ? "Uploading…" : m.architect_certificate ? "Replace certificate" : "Upload architect’s certificate"}
+      <input type="file" accept="application/pdf,.pdf" className="sr-only" aria-label={`Architect’s certificate for ${m.name} (PDF)`}
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) up.mutate(f); e.target.value = ""; }} />
+    </label>
+  );
+}
+
 /** Construction milestones (post-sales): reported with evidence, verified by someone else; verifying demands the stage. */
 export function ProjectMilestones({ projectId }: { projectId: number }) {
   const q = useMilestones(projectId, true);
@@ -144,6 +161,10 @@ export function ProjectMilestones({ projectId }: { projectId: number }) {
               {(m.progress?.length ?? 0) > 0 && <details className="mt-1 text-xs"><summary className="cursor-pointer text-forest-800">Progress history ({m.progress!.length})</summary>
                 <ol className="mt-1 space-y-1">{m.progress!.map((p) => <li key={p.id}>{formatDateTime(p.at)} · {p.by ?? "—"}: {p.percent_complete != null ? `${p.percent_complete}%` : ""}{p.delay_reason ? ` · delayed (${p.delay_reason}), now ${p.revised_expected_on}` : ""}{p.note ? ` · ${p.note}` : ""}
                   {p.photos.map((ph) => <a key={ph.id} href={ph.url} target="_blank" rel="noopener" className="ml-1 text-forest-800 underline">{ph.file_name}</a>)}</li>)}</ol></details>}
+              {m.id != null && m.status !== "planned" && <p className="mt-1 text-xs">
+                {m.architect_certificate
+                  ? <>Architect’s certificate: <a href={m.architect_certificate.url} target="_blank" rel="noopener" className="text-forest-800 underline">{m.architect_certificate.file_name}</a>{m.architect_certificate.by ? ` · ${m.architect_certificate.by}` : ""}</>
+                  : <Badge tone="gold">Architect’s certificate needed to send demands</Badge>}</p>}
               {m.evidence.length > 0 && <p className="mt-1 flex flex-wrap gap-2 text-xs">{m.evidence.map((e) => <a key={e.id} href={e.url} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-forest-800 underline"><FileText className="size-3.5" aria-hidden />{e.file_name}</a>)}</p>}
             </div>
             <div className="flex gap-2">
@@ -153,6 +174,7 @@ export function ProjectMilestones({ projectId }: { projectId: number }) {
               {m.can_approve_impact && <Button variant="secondary" loading={act.isPending} onClick={() => impactAct.mutate(m)}>Approve impact</Button>}
               {m.can_verify && <><Button variant="secondary" loading={act.isPending} onClick={() => act.mutate({ m, kind: "verify" })}>Verify</Button>
                 <Button variant="ghost" onClick={() => setReturning(m)}>Return</Button></>}
+              {m.can_upload_certificate && m.id != null && m.status !== "planned" && <CertificateUpload projectId={projectId} m={m} />}
               {canSend && m.status === "verified" && m.id != null && <Button variant="ghost" onClick={() => setSending({ id: m.id!, name: m.name })}>Send demands</Button>}
               {m.status === "reported" && !m.can_verify && <span className="self-center text-xs text-muted">Someone other than the reporter verifies</span>}
             </div>

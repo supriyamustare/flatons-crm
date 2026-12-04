@@ -54,11 +54,11 @@ EVENTS: dict[str, dict] = {
     },
     "demand_issued": {
         "label": "Demand issued",
-        "fields": ["stage", "amount", "due_date"],
+        "fields": ["stage", "amount", "due_date", "interest_note"],
         "channels": ["email", "sms"],
         "mandatory": True,
         "subject": "{project} unit {unit}: payment demand for {stage}",
-        "email": "Dear {customer},\n\nA payment of Rs {amount} for the {stage} stage of unit {unit} is due by {due_date}. Your demand letter will be shared with you securely by your relationship executive.\n\nRef {case_code}.\n{company}",
+        "email": "Dear {customer},\n\nA payment of Rs {amount} for the {stage} stage of unit {unit} is due by {due_date}.{interest_note} The architect's certificate for the completed work is attached. Your demand letter will be shared with you securely by your relationship executive.\n\nRef {case_code}.\n{company}",
         "sms": "Dear {customer}, payment of Rs {amount} for {stage} (unit {unit}, {project}) is due by {due_date}. Ref {case_code}. -{company}",
     },
     "demand_follow_up": {
