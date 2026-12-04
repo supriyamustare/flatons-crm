@@ -110,8 +110,13 @@ async def export(
     db: DbSession,
     project_id: int | None = None,
     q: str | None = None,
+    year: str | None = None,  # agreement year (e.g. 2026), or "none" for no agreement date yet
 ) -> StreamingResponse:
     slabs, data = await rows(db, project_id, q)
+    if year == "none":
+        data = [r for r in data if not r["agreement_date"]]
+    elif year and year.isdigit():
+        data = [r for r in data if r["agreement_date"] and str(r["agreement_date"])[:4] == year]
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(
@@ -122,6 +127,7 @@ async def export(
             "Unit",
             "Booking date",
             "Agreement date",
+            "Agreement year",
             "Agreement status",
             *[f"{s} {k}" for s in slabs for k in ("demanded", "paid")],
             "Total demanded",
@@ -143,6 +149,7 @@ async def export(
                 r["unit"],
                 r["booking_date"] or "",
                 r["agreement_date"] or "",
+                str(r["agreement_date"])[:4] if r["agreement_date"] else "",
                 r["agreement_status"],
                 *cells,
                 r["demanded"],

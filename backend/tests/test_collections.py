@@ -72,6 +72,12 @@ async def test_agreement_date_search_filter_export_and_roles(login_as, db, case)
         and "Plinth demanded,Plinth paid" in lines[0]
     )
     assert len(lines) == 2
+    year = str((TODAY - timedelta(days=1)).year)
+    assert "Agreement year" in lines[0] and f",{year}," in lines[1]
+    by_year = lambda y: crm.get(f"/api/collections/export?year={y}")  # noqa: E731
+    assert len((await by_year(year)).text.strip().splitlines()) == 2
+    assert len((await by_year(int(year) - 1)).text.strip().splitlines()) == 1  # header only
+    assert len((await by_year("none")).text.strip().splitlines()) == 1
     ex, _ = await login_as(Role.executive)
     assert (await ex.get("/api/collections")).status_code == 403
     _ = select
