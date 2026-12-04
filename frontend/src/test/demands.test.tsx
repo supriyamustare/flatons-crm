@@ -74,12 +74,24 @@ describe("demands tab", () => {
     const panel = await openDemands();
     await userEvent.click(within(panel).getByRole("button", { name: "Approve" }));
     expect(await screen.findByText("DMD-00007 approved")).toBeInTheDocument();
-    await userEvent.click(within(panel).getByRole("button", { name: "Mark issued" }));
-    const d = await screen.findByRole("dialog", { name: "Issue DMD-00007" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Send to customer" }));
+    const d = await screen.findByRole("dialog", { name: "Send DMD-00007 to the customer" });
     await userEvent.selectOptions(within(d).getByLabelText("Sent by"), "courier");
-    await userEvent.click(within(d).getByRole("button", { name: "Mark issued" }));
+    await userEvent.click(within(d).getByRole("button", { name: "Send to customer" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/demands/7/issue", { method: "courier" }));
     expect(await within(panel).findByText("Unpaid")).toBeInTheDocument();
+  });
+
+  it("an approved demand waits for the registered agreement before it can be sent", async () => {
+    const held = { ...draft, status: "approved" as const, can_submit: false, can_issue: false, waiting_for_agreement: true, can_cancel: true };
+    mockApi(makeUser("crm_manager"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": { ...ready, demands: [held], send_ready: false,
+      send_blocked: "Demand letters can be sent once the agreement is registered.", agreement_date: null } } });
+    renderApp("/post-sales/4");
+    const panel = await openDemands();
+    expect(within(panel).getByRole("note", { name: "Demand letters on hold" })).toHaveTextContent("Demand letters can be sent once the agreement is registered.");
+    const send = within(panel).getByRole("button", { name: "Send to customer" });
+    expect(send).toBeDisabled();
+    expect(send).toHaveAccessibleDescription("Waits for the registered agreement");
   });
 
   it("cancel needs a reason and drafts a new version by default", async () => {

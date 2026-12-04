@@ -45,6 +45,11 @@ export function DemandsTab({ caseId }: { caseId: number }) {
     <section role="tabpanel" aria-label="Demands" className="space-y-4">
       {data.readiness && !data.readiness.ready && <Alert>Demand letters need the project’s details first: {data.readiness.missing.join(", ")}. An admin adds them under Projects → Legal &amp; bank details.</Alert>}
       {!data.ledger_approved && <p className="rounded-xl bg-white p-4 text-sm text-muted ring-1 ring-line">Demands are raised once the ledger is approved.</p>}
+      {data.ledger_approved && !data.send_ready && data.send_blocked && (
+        <p role="note" aria-label="Demand letters on hold" className="rounded-xl bg-paper p-4 text-sm ring-1 ring-gold-500">
+          <b>Demand letters are on hold.</b> {data.send_blocked} Demands are still raised and approved at every stage; “Send to customer” turns on from the agreement date.
+        </p>
+      )}
       {act.isError && <Alert>{errorMessage(act.error)}</Alert>}
       {data.can_create.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-3 text-sm ring-1 ring-line">
@@ -68,7 +73,7 @@ export function DemandsTab({ caseId }: { caseId: number }) {
                 <div>
                   <p className="font-semibold">{d.demand_no} · {d.stage_name} <Badge tone={tone(d.status)}>{DEMAND_STATUS[d.status]}</Badge>
                     {d.status === "issued" && <> <Badge tone={d.payment === "overdue" ? "gold" : "neutral"}>{d.payment === "paid" ? "Paid" : d.payment === "overdue" ? "Overdue" : d.payment === "part paid" ? "Part paid" : "Unpaid"}</Badge> <DueBadge days={d.days_left} /></>}</p>
-                  <p className="text-sm">Total due <b>{inr(d.total_due)}</b> by <b>{d.due_date}</b> <span className="text-muted">(this stage {inr(d.stage_amount)}{d.previous_dues ? ` + earlier dues ${inr(d.previous_dues)}` : ""})</span></p>
+                  <p className="text-sm">Total due <b>{inr(d.total_due)}</b> {d.status !== "issued" && d.status !== "cancelled" && data.send_ready === false ? <>· <b>due date set when it’s sent</b></> : <>by <b>{d.due_date}</b></>} <span className="text-muted">(this stage {inr(d.stage_amount)}{d.previous_dues ? ` + earlier dues ${inr(d.previous_dues)}` : ""})</span></p>
                   <p className="text-xs text-muted">Demanded {d.demanded_on}{d.supersedes ? ` · replaces ${d.supersedes}` : ""}{d.submitted_by ? ` · submitted by ${d.submitted_by.full_name}` : ""}{d.approved_by ? ` · approved by ${d.approved_by.full_name}` : ""}{d.issued_by ? ` · issued by ${d.issued_by.full_name} (${ISSUE_LABELS[d.issue_method!]})` : ""}</p>
                   {d.note && d.status === "draft" && <p className="text-xs text-danger">Returned: {d.note}</p>}
                   {d.cancel_reason && <p className="text-xs text-danger">Cancelled: {d.cancel_reason}</p>}
@@ -87,7 +92,9 @@ export function DemandsTab({ caseId }: { caseId: number }) {
                   {d.can_approve && <><Button loading={act.isPending} onClick={() => act.mutate({ path: `/${d.id}/approve` }, { onSuccess: () => toast(`${d.demand_no} approved`) })}>Approve</Button>
                     <Button variant="secondary" onClick={() => setOpen({ kind: "return", d })}>Return</Button></>}
                   {d.status === "pending_approval" && !d.can_approve && <span className="self-center text-xs text-muted">Waiting for a finance approver</span>}
-                  {d.can_issue && <Button onClick={() => setOpen({ kind: "issue", d })}>Mark issued</Button>}
+                  {d.can_issue && <Button onClick={() => setOpen({ kind: "issue", d })}>Send to customer</Button>}
+                  {d.waiting_for_agreement && <Button disabled title={data.send_blocked ?? undefined} aria-describedby={`hold-${d.id}`}>Send to customer</Button>}
+                  {d.waiting_for_agreement && <span id={`hold-${d.id}`} className="self-center text-xs text-muted">Waits for the registered agreement{data.agreement_date ? ` (${data.agreement_date})` : ""}</span>}
                   {d.can_cancel && <Button variant="ghost" onClick={() => setOpen({ kind: "cancel", d })}>Cancel…</Button>}
                 </div>
               </div>
@@ -97,13 +104,13 @@ export function DemandsTab({ caseId }: { caseId: number }) {
         </>
       )}
       {open?.kind === "issue" && (
-        <Modal title={`Issue ${open.d.demand_no}`} onClose={() => setOpen(null)}>
+        <Modal title={`Send ${open.d.demand_no} to the customer`} onClose={() => setOpen(null)}>
           <form className="space-y-3" onSubmit={(e: FormEvent) => { e.preventDefault(); act.mutate({ path: `/${open.d.id}/issue`, body: { method } }, done(`${open.d.demand_no} issued`)); }}>
             <p className="text-sm">Print or save the letter, send it to the customer, then record how it was sent.</p>
             <p className="text-sm">The due date becomes <b>today plus the project’s payment period</b> (15 days by default), counted from the day it’s issued. The letter and the customer’s ledger use that date.</p>
             <SelectInput label="Sent by" value={method} onChange={(e) => setMethod(e.target.value as IssueMethod)}>
               {(Object.keys(ISSUE_LABELS) as IssueMethod[]).map((k) => <option key={k} value={k}>{ISSUE_LABELS[k]}</option>)}</SelectInput>
-            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setOpen(null)}>Cancel</Button><Button type="submit" loading={act.isPending}>Mark issued</Button></div>
+            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setOpen(null)}>Cancel</Button><Button type="submit" loading={act.isPending}>Send to customer</Button></div>
           </form>
         </Modal>
       )}
