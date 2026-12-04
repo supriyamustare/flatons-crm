@@ -263,7 +263,7 @@ async def build_insights(
         RecentBooking(
             id=b.id,
             booking_code=booking_code(b),
-            customer=b.lead.name,
+            customer=b.customer_name or b.lead.name,
             project=b.project.name,
             unit_no=b.unit.unit_no,
             agreed_price=b.agreed_price,

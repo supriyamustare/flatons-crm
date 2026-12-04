@@ -334,7 +334,7 @@ async def resend(case_id: int, request: Request, user: Sales, db: DbSession) -> 
             db,
             user_id=uid,
             type="handover",
-            title=f"Handover resent: {case.booking.lead.name}",
+            title=f"Handover resent: {(case.booking.customer_name or case.booking.lead.name)}",
             body="Sales has corrected the booking",
             link=f"/post-sales/{case.id}?tab=handover",
         )
@@ -370,7 +370,7 @@ async def assign(
             db,
             user_id=owner.id,
             type="case_assigned",
-            title=f"Case assigned: {case.booking.lead.name}",
+            title=f"Case assigned: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"{svc.code(case)} is now yours",
             link=f"/post-sales/{case.id}",
         )
@@ -419,6 +419,13 @@ async def save_profile(
         elif not given:
             setattr(profile, col, None)
     db.add(profile)
+    # The corrected legal name becomes the customer's name everywhere (case heading, lists, Centralize, letters)
+    if (
+        profile.legal_name
+        and profile.legal_name.strip()
+        and case.booking.customer_name != profile.legal_name.strip()[:150]
+    ):
+        case.booking.customer_name = profile.legal_name.strip()[:150]
     # Co-applicants: keep the ones sent with an id, add new ones, remove the rest (only if they have no KYC)
     existing = {c.id: c for c in co}
     keep = set()

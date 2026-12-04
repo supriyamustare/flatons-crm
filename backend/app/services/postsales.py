@@ -31,6 +31,11 @@ class CaseRuleError(ValueError):
     """Broken rule; shown to the user."""
 
 
+def customer_name(booking) -> str:
+    """The customer's name as corrected in post-sales (it starts as the lead's name)."""
+    return booking.customer_name or booking.lead.name
+
+
 def code(case: PostSalesCase) -> str:
     return f"PSC-{case.id:05d}"
 

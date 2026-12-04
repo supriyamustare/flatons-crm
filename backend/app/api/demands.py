@@ -394,7 +394,7 @@ async def submit(
             db,
             user_id=uid,
             type="demand_approval",
-            title=f"Demand to approve: {case.booking.lead.name}",
+            title=f"Demand to approve: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"{svc.code(d)}: {d.stage_name}, Rs {d.total_due:,}",
             link=f"/post-sales/{case.id}?tab=demands",
         )

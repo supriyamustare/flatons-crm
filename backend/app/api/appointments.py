@@ -294,7 +294,7 @@ async def schedule(
             db,
             user_id=owner,
             type="appointment_assigned",
-            title=f"{svc.LABELS[a.kind]}: {case.booking.lead.name}",
+            title=f"{svc.LABELS[a.kind]}: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"{a.starts_at.astimezone(IST):%d %b, %I:%M %p}"
             + (f" at {a.location}" if a.location else ""),
             link=f"/post-sales/{case.id}?tab=appointments",
@@ -441,7 +441,7 @@ async def attendance(
                 db,
                 user_id=who,
                 type="appointment_missed",
-                title=f"Missed {svc.LABELS[a.kind].lower()}: {case.booking.lead.name}",
+                title=f"Missed {svc.LABELS[a.kind].lower()}: {(case.booking.customer_name or case.booking.lead.name)}",
                 body=f"Follow up on {a.follow_up_on:%d %b} and reschedule",
                 link=f"/post-sales/{case.id}?tab=appointments",
             )

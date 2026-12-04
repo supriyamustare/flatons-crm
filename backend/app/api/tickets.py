@@ -112,7 +112,7 @@ def summary(t: Ticket, case: PostSalesCase, users: dict, pct: int = 25) -> dict:
         "ticket_no": code(t),
         "case_id": case.id,
         "case_code": cases.code(case),
-        "customer": case.booking.lead.name,
+        "customer": (case.booking.customer_name or case.booking.lead.name),
         "unit": f"{case.booking.unit.unit_no}",
         "category": t.category.value,
         "category_label": svc.LABELS[t.category],
@@ -378,7 +378,7 @@ async def raise_ticket(
             db,
             user_id=uid,
             type="ticket_raised",
-            title=f"New {priority.value} ticket: {case.booking.lead.name}",
+            title=f"New {priority.value} ticket: {(case.booking.customer_name or case.booking.lead.name)}",
             body=f"{code(t)} {svc.LABELS[category]}: {t.title}",
             link=f"/service/{t.id}",
         )

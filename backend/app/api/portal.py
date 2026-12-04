@@ -664,7 +664,7 @@ async def change_request(
             db,
             user_id=uid,
             type="portal_change_request",
-            title=f"Portal change request: {case.booking.lead.name}",
+            title=f"Portal change request: {(case.booking.customer_name or case.booking.lead.name)}",
             body=t.title,
             link=f"/service/{t.id}",
         )

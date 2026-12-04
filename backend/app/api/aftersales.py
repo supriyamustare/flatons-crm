@@ -387,7 +387,7 @@ async def d_out(db: DbSession, d: Defect, user: User) -> dict:
         "number": code(d),
         "project_id": d.project_id,
         "case_id": d.case_id,
-        "customer": case.booking.lead.name if case else None,
+        "customer": (case.booking.customer_name or case.booking.lead.name) if case else None,
         "unit": case.booking.unit.unit_no if case else "Common area",
         "status": st,
         "complaint_date": d.complaint_date,
@@ -532,7 +532,7 @@ async def raise_defect(body: RaiseIn, request: Request, user: Viewer, db: DbSess
                 db,
                 user_id=uid,
                 type="defect_raised",
-                title=f"Defect complaint: {case.booking.lead.name if case else project.name + ' (common area)'}",
+                title=f"Defect complaint: {(case.booking.customer_name or case.booking.lead.name) if case else project.name + ' (common area)'}",
                 body=f"{code(d)} {body.category}: {body.description[:120]}",
                 link=f"/post-sales/{case.id}?tab=aftersales"
                 if case
