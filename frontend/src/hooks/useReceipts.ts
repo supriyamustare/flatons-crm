@@ -10,7 +10,7 @@ export interface Receipt {
   id: number; receipt_no: string; amount: number; received_on: string; mode: ReceiptMode; source: "own" | "loan"; payer_name: string | null;
   reference: string | null; bank_name: string | null; notes: string | null; from_booking: boolean; status: ReceiptStatus; matched: number; unapplied: number;
   matches: Match[]; recorded_by: UserBrief | null; recorded_at: string; confirmed_by: UserBrief | null; confirmed_at: string | null;
-  void_reason: string | null; voided_at: string | null; can_match: boolean; can_confirm: boolean; can_bounce: boolean; can_reverse: boolean;
+  void_reason: string | null; voided_at: string | null; can_match: boolean; can_confirm: boolean; can_bounce: boolean; can_reverse: boolean; doc_sent_at?: string | null;
 }
 export interface StageRow { seq: number; name: string; due: string; total: number; paid: number; outstanding: number; is_due: boolean }
 export interface HeadRow { head: ChargeHead; label: string; total: number; paid: number; outstanding: number }

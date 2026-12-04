@@ -83,6 +83,13 @@ EVENTS: dict[str, dict] = {
         "subject": "{project} unit {unit}: agreement for your review",
         "email": "Dear {customer},\n\nPlease find attached the agreement for unit {unit} at {project} for your review. Please share any comments or corrections with your relationship executive.\n\nRef {case_code}.\n{company}",
     },
+    "receipt_sent": {
+        "label": "Payment receipt sent (PDF attached)",
+        "fields": ["receipt_no", "amount", "received_on"],
+        "channels": ["email"],
+        "subject": "{project} unit {unit}: payment receipt {receipt_no}",
+        "email": "Dear {customer},\n\nThank you for your payment of {amount} received on {received_on}. Please find attached receipt {receipt_no} for unit {unit} at {project}.\n\nRef {case_code}.\n{company}",
+    },
     "document_shared": {
         "label": "Document sent to the customer (attached)",
         "fields": ["document"],

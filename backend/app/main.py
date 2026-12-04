@@ -45,6 +45,7 @@ from app.api import (
     project_legal,
     project_updates,
     projects,
+    receipt_doc,
     reports,
     tasks,
     tickets,
@@ -127,4 +128,6 @@ app.include_router(comms.router, prefix="/api")
 app.include_router(portal.router, prefix="/api")
 app.include_router(agreement_doc.router, prefix="/api")
 app.include_router(agreement_doc.files_router, prefix="/api")
+app.include_router(receipt_doc.router, prefix="/api")
+app.include_router(receipt_doc.files_router, prefix="/api")
 app.include_router(leads.router, prefix="/api")

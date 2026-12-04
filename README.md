@@ -95,6 +95,23 @@ Filter by project or search by name, unit or case code; **Export CSV** downloads
 Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
 API: `GET /api/collections`, `GET /api/collections/export`. No database change.
 
+## Payment receipts in the company format (Receipts tab)
+
+Every **confirmed** receipt has a **Receipt** button. It opens the receipt document:
+1. **Create receipt** fills the company's e-Receipt format (`backend/app/receipt_templates/default.docx`, made from
+   the format supplied) with: customer and co-applicants, mobile, receipt number (RCT-…) and date, project, site,
+   tower, flat and floor; the payment by milestone (consideration first, then that stage's GST, continuing from
+   earlier receipts on the same stage; statutory and other charges as their own rows; anything unmatched as an
+   advance); payment mode, particulars, instrument date and number; the amount in words; and the developer's
+   name, address, GSTIN and CIN from **Legal & bank details**. Interest and admin charges show 0 (the CRM charges none).
+2. **Review in Word editor** opens it in the same ONLYOFFICE editor as the agreement. **Save** makes a new
+   version and its PDF.
+3. **Send to customer** emails only the PDF, using the **"Payment receipt sent (PDF attached)"** template, which an
+   admin approves once under Communications. The receipt row then shows **Receipt sent**.
+Who: admin, CRM manager, post-sales executive, finance and finance approver prepare and send; other ledger viewers
+can view. A project can have its own format: put `<project-slug>.docx` in `FILE_STORAGE_PATH/receipt_templates/`.
+Migration `e6f00a0e8291` (receipt_docs table + the email template draft).
+
 ## Demand letters wait for the registered agreement
 
 Demands are still raised at every stage (a verified construction milestone drafts them) and go through

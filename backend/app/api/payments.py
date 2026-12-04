@@ -124,6 +124,7 @@ class ReceiptOut(BaseModel):
     can_confirm: bool = False
     can_bounce: bool = False
     can_reverse: bool = False
+    doc_sent_at: datetime | None = None  # when its receipt document was last emailed to the customer
 
 
 class StageRow(BaseModel):
@@ -195,6 +196,17 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
     }
     brief = lambda uid: UserBrief.model_validate(users[uid]) if uid in users else None  # noqa: E731
     is_maker, is_checker = user.role in LEDGER_MAKERS, user.role in LEDGER_CHECKERS
+    from app.models.receipt_doc import ReceiptDoc
+
+    sent = dict(
+        (
+            await db.execute(
+                select(ReceiptDoc.receipt_id, func.max(ReceiptDoc.sent_at))
+                .where(ReceiptDoc.case_id == case.id, ReceiptDoc.sent_at.is_not(None))
+                .group_by(ReceiptDoc.receipt_id)
+            )
+        ).all()
+    )
     out = []
     for r in reversed(receipts):  # newest first
         matched = sum(a.amount for a in r.allocations)
@@ -230,6 +242,7 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
                 and r.status in (ReceiptStatus.recorded, ReceiptStatus.confirmed),
                 can_reverse=is_checker
                 and r.status in (ReceiptStatus.recorded, ReceiptStatus.confirmed),
+                doc_sent_at=sent.get(r.id),
             )
         )
     stages = []
