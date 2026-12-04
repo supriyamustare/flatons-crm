@@ -91,7 +91,7 @@ Left menu → **Centralize** (under Dashboard, Projects and Leads; the page live
 customer, project · unit, booking date, agreement date (registered date, else signed date, else its status),
 then for each payment slab the amount **demanded** and **paid**, and totals for demanded, paid, dues and overdue.
 A slab counts as demanded once its demand date has come; amounts past their due date and unpaid show in red.
-Filter by project or search by name, unit or case code; **Export CSV** downloads the whole table (audit-logged).
+Filter by project or **agreement year** (or "No agreement yet"), or search by name, unit or case code; **Export CSV** downloads the whole table (audit-logged).
 Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
 API: `GET /api/collections`, `GET /api/collections/export`. No database change.
 

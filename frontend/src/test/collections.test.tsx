@@ -46,6 +46,20 @@ describe("Collections", () => {
     expect(screen.getAllByRole("row", { name: /PSC-/ })).toHaveLength(1);
   });
 
+  it("finds customers by agreement year", async () => {
+    const older = { ...data.rows[0], case_id: 3, case_code: "PSC-00003", customer: "Kavita Rao", unit: "905", agreement_date: "2025-03-10" };
+    mockApi(makeUser("finance"), { get: { "/collections": { ...data, rows: [...data.rows, older] } } });
+    renderApp("/collections");
+    await screen.findByRole("table", { name: "Collections by customer and slab" });
+    const sel = screen.getByLabelText("Agreement year");
+    expect(within(sel).getAllByRole("option").map((o) => o.textContent)).toEqual(["All years", "2026", "2025", "No agreement yet"]);
+    await userEvent.selectOptions(sel, "2025");
+    expect(screen.getAllByRole("row", { name: /PSC-/ }).map((r) => within(r).getByRole("link").textContent)).toEqual(["Kavita Rao"]);
+    expect(screen.getByRole("link", { name: /Export CSV/ })).toHaveAttribute("href", "/api/collections/export?year=2025");
+    await userEvent.selectOptions(sel, "none");
+    expect(screen.getAllByRole("row", { name: /PSC-/ }).map((r) => within(r).getByRole("link").textContent)).toEqual(["Rohan Mehta"]);
+  });
+
   it("is in the menu for post-sales, finance and management, not sales", () => {
     const has = (r: Parameters<typeof mobileNavFor>[0]) => [...mobileNavFor(r).bar, ...mobileNavFor(r).more].some((i) => i.label === "Centralize");
     expect(has("finance")).toBe(true); expect(has("postsales_exec")).toBe(true); expect(has("management")).toBe(true);

@@ -18,16 +18,18 @@ const fdate = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateS
 /** Every customer across the projects: booking and agreement dates, and slab-wise demands and payments. */
 export function CollectionsPage() {
   const q = useQuery({ queryKey: ["collections"], queryFn: async () => (await api.get<Data>("/collections")).data });
-  const [project, setProject] = useState(""); const [search, setSearch] = useState("");
+  const [project, setProject] = useState(""); const [search, setSearch] = useState(""); const [year, setYear] = useState("");
+  const years = useMemo(() => [...new Set((q.data?.rows ?? []).filter((r) => r.agreement_date).map((r) => r.agreement_date!.slice(0, 4)))].sort().reverse(), [q.data]);
+  const yearOk = (r: { agreement_date: string | null }) => !year || (year === "none" ? !r.agreement_date : r.agreement_date?.slice(0, 4) === year);
   const projects = useMemo(() => [...new Set((q.data?.rows ?? []).map((r) => r.project))].sort(), [q.data]);
   const rows = useMemo(() => {
     const n = search.trim().toLowerCase();
-    return (q.data?.rows ?? []).filter((r) => (!project || r.project === project) && (!n || `${r.customer} ${r.case_code} ${r.unit}`.toLowerCase().includes(n)));
-  }, [q.data, project, search]);
+    return (q.data?.rows ?? []).filter((r) => (!project || r.project === project) && yearOk(r) && (!n || `${r.customer} ${r.case_code} ${r.unit}`.toLowerCase().includes(n)));
+  }, [q.data, project, search, year]);
   // the slabs used by the customers shown, in schedule order
   const slabs = useMemo(() => (q.data?.slabs ?? []).filter((s) => rows.some((r) => r.stages[s])), [q.data, rows]);
   const sum = (k: "demanded" | "paid" | "dues" | "overdue") => rows.reduce((a, r) => a + r[k], 0);
-  const exportUrl = `/api/collections/export?${new URLSearchParams(search.trim() ? { q: search.trim() } : {}).toString()}`;
+  const exportUrl = `/api/collections/export?${new URLSearchParams({ ...(search.trim() ? { q: search.trim() } : {}), ...(year ? { year } : {}) }).toString()}`;
   const num = "px-3 py-2 text-right tabular-nums";
   return (
     <div className="space-y-4">
@@ -38,6 +40,8 @@ export function CollectionsPage() {
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-56"><SelectInput label="Project" value={project} onChange={(e) => setProject(e.target.value)}><option value="">All projects</option>{projects.map((p) => <option key={p} value={p}>{p}</option>)}</SelectInput></div>
+        <div className="w-48"><SelectInput label="Agreement year" value={year} onChange={(e) => setYear(e.target.value)}><option value="">All years</option>
+          {years.map((y) => <option key={y} value={y}>{y}</option>)}<option value="none">No agreement yet</option></SelectInput></div>
         <div className="w-64"><TextInput label="Search" placeholder="Customer, case or unit" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
         {rows.length > 0 && !project && <a href={exportUrl} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm ring-1 ring-line hover:bg-forest-50"><Download className="size-4" aria-hidden />Export CSV</a>}
       </div>
