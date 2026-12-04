@@ -54,6 +54,11 @@ class TemplateIn(BaseModel):
     demand_due_days: Annotated[int, Field(ge=0, le=90)] = (
         15  # days to pay after a stage is demanded
     )
+    interest_base_pct: Annotated[float, Field(ge=0, le=50)] = (
+        8.95  # delayed own contribution: base rate
+    )
+    interest_margin_pct: Annotated[float, Field(ge=0, le=20)] = 2.0  # ... plus this margin
+    gst_interest_pct: Annotated[float, Field(ge=0, le=50)] = 18.0  # delayed GST
     agreement_min_paid_pct: Annotated[float, Field(ge=0, le=100)] = (
         10  # received before the agreement can start
     )

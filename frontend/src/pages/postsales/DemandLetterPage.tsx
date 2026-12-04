@@ -11,7 +11,10 @@ interface Letter {
   demanded_on: string; due_date: string; notes: string[]; status: string; draft: boolean; cancelled: boolean; cancel_reason: string | null; version: number;
   developer: { name: string | null; rera: string | null; address: string | null; gstin: string | null; signatory: string | null; designation: string | null };
   bank: { name: string | null; holder: string | null; account: string | null; ifsc: string | null; branch: string | null };
+  interest?: { as_of: string; own_rate: number; base_rate: number; margin: number; gst_rate: number; total: number;
+    rows: { stage: string; due_date: string; days: number; own_unpaid: number; own_interest: number; gst_unpaid: number; gst_interest: number }[] };
 }
+const paise = (n: number) => `₹ ${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const day = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
 
 /** The demand letter: frozen once approved; DRAFT-marked before that; CANCELLED-stamped if cancelled. Print or save as PDF. */
@@ -48,6 +51,18 @@ export function DemandLetterPage() {
           {l.previous_dues > 0 && <tr><td className={td}>Earlier dues still unpaid</td><td className={num}>{inr(l.previous_dues)}</td></tr>}
           <tr className="font-bold"><td className={td}>Total payable by {day(l.due_date)}</td><td className={num}>{inr(l.total_due)}</td></tr>
         </tbody></table>
+        {l.interest && l.interest.total > 0 && <section aria-label="Interest on delayed payment" className="mt-4">
+          <p className="font-semibold">Interest on delayed payment of earlier dues</p>
+          <p className="text-xs">Own contribution unpaid × {l.interest.own_rate}% a year ({l.interest.base_rate}% + {l.interest.margin}%) ÷ 365 × days late; GST unpaid × {l.interest.gst_rate}% a year ÷ 365 × days late. Calculated up to {day(l.interest.as_of)}.</p>
+          <table className="mt-1 w-full border-collapse text-xs"><thead><tr>
+            {["Stage", "Due on", "Days late", "Own contribution unpaid", "Interest", "GST unpaid", "Interest"].map((h, i) => <th key={i} scope="col" className={`${td} ${i >= 2 ? "text-right" : "text-left"} font-semibold`}>{h}</th>)}
+          </tr></thead><tbody>
+            {l.interest.rows.map((r) => <tr key={r.stage}><td className={td}>{r.stage}</td><td className={td}>{day(r.due_date)}</td><td className={num}>{r.days}</td>
+              <td className={num}>{inr(r.own_unpaid)}</td><td className={num}>{paise(r.own_interest)}</td><td className={num}>{inr(r.gst_unpaid)}</td><td className={num}>{paise(r.gst_interest)}</td></tr>)}
+            <tr className="font-bold"><td className={td} colSpan={6}>Total interest payable</td><td className={num}>{paise(l.interest.total)}</td></tr>
+            <tr className="font-bold"><td className={td} colSpan={6}>Total payable including interest</td><td className={num}>{paise(l.total_due + l.interest.total)}</td></tr>
+          </tbody></table>
+        </section>}
         <p className="mt-4 font-semibold">Please pay to:</p>
         <table className="mt-1 w-full border-collapse"><tbody>
           {([["Account name", l.bank.holder], ["Bank", l.bank.name], ["Account number", l.bank.account], ["IFSC", l.bank.ifsc], ["Branch", l.bank.branch]] as const).map(([k, v]) =>

@@ -28,6 +28,7 @@ Reporter = Annotated[User, Depends(require_role(Role.admin, Role.project_manager
 Verifier = Annotated[User, Depends(require_role(Role.admin, Role.crm_manager))]
 IST = timezone(timedelta(hours=5, minutes=30))
 FOLDER = "milestones"
+CERT_UPLOADERS = (Role.admin, Role.project_manager, Role.crm_manager)
 
 
 def today() -> date:
@@ -69,6 +70,10 @@ class MilestoneOut(BaseModel):
     impact_approved_at: datetime | None = None
     progress: list[dict] = []
     can_approve_impact: bool = False
+    architect_certificate: dict | None = (
+        None  # {file_name, url, by, at}: attached to this milestone's demands
+    )
+    can_upload_certificate: bool = False
 
 
 class VerifyOut(BaseModel):
@@ -107,6 +112,7 @@ async def _out(db: DbSession, m: ProjectMilestone | None, name: str, user: User)
             m.responsible_pm_id,
             m.impact_recorded_by_id,
             m.impact_approved_by_id,
+            m.architect_cert_by_id,
         )
         if x
     }
@@ -171,6 +177,17 @@ async def _out(db: DbSession, m: ProjectMilestone | None, name: str, user: User)
         and not m.impact_approved_by_id
         and user.role in (Role.admin, Role.crm_manager)
         and m.impact_recorded_by_id != user.id,
+        architect_certificate={
+            "file_name": m.architect_cert_name,
+            "url": f"/api/milestones/{m.id}/architect-certificate",
+            "by": users[m.architect_cert_by_id].full_name
+            if m.architect_cert_by_id in users
+            else None,
+            "at": m.architect_cert_at,
+        }
+        if m.architect_cert_path
+        else None,
+        can_upload_certificate=user.role in CERT_UPLOADERS,
         can_report=user.role in (Role.admin, Role.project_manager, Role.site)
         and m.status != MilestoneStatus.verified,
         can_verify=user.role in (Role.admin, Role.crm_manager)
@@ -388,6 +405,85 @@ async def evidence_file(eid: int, _: Viewer, db: DbSession) -> FileResponse:
         path,
         media_type=e.file_type,
         headers={"Content-Disposition": f'inline; filename="{e.file_name}"'},
+    )
+
+
+@router.post(
+    "/projects/{project_id}/milestones/{mid}/architect-certificate", response_model=MilestoneOut
+)
+async def upload_certificate(
+    project_id: int,
+    mid: int,
+    request: Request,
+    user: Viewer,
+    db: DbSession,
+    file: Annotated[UploadFile, File()],
+) -> MilestoneOut:
+    """The architect's certificate for the completed work (PDF). Attached to every demand for this milestone;
+    a new upload replaces it (the previous one is kept in the audit log's record, not on disk)."""
+    if user.role not in CERT_UPLOADERS:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Project managers, CRM managers or admins upload the certificate",
+        )
+    m = await db.get(ProjectMilestone, mid)
+    if m is None or m.project_id != project_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Milestone not found")
+    try:
+        stored, original, mime = await files.save_receipt(
+            file, folder=FOLDER, max_mb=15, what="The architect's certificate"
+        )
+    except files.ReceiptError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    if mime != "application/pdf":
+        files.delete_receipt(stored, FOLDER)
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "The architect's certificate must be a PDF"
+        )
+    try:  # it's attached to demand emails (merged when several stages go together): it must open
+        from pypdf import PdfReader
+
+        if len(PdfReader(str(files.receipt_file(stored, FOLDER))).pages) < 1:
+            raise ValueError("no pages")
+    except Exception:  # noqa: BLE001 - any parse failure means a damaged file
+        files.delete_receipt(stored, FOLDER)
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "That PDF couldn't be opened; please upload the certificate again",
+        ) from None
+    old = m.architect_cert_path
+    m.architect_cert_path, m.architect_cert_name = stored, original
+    m.architect_cert_by_id, m.architect_cert_at = user.id, datetime.now(UTC)
+    log_audit(
+        db,
+        action="milestone.architect_certificate",
+        entity_type="project",
+        entity_id=project_id,
+        actor=user,
+        details={"milestone": m.name, "file": original, "replaced": bool(old)},
+        request=request,
+    )
+    await db.commit()
+    if old:
+        files.delete_receipt(old, FOLDER)
+    await db.refresh(m)
+    return await _out(db, m, m.name, user)
+
+
+@router.get("/milestones/{mid}/architect-certificate")
+async def certificate_file(mid: int, _: Viewer, db: DbSession) -> FileResponse:
+    m = await db.get(ProjectMilestone, mid)
+    if m is None or not m.architect_cert_path:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No certificate")
+    path = files.receipt_file(m.architect_cert_path, FOLDER)
+    if not path.exists():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The file is missing")
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{m.architect_cert_name or "certificate.pdf"}"'
+        },
     )
 
 

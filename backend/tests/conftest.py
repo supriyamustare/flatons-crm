@@ -144,3 +144,18 @@ async def new_project(db: AsyncSession, name: str = "Flatons Heights", *, resale
     await db.commit()
     await db.refresh(project)
     return project
+
+
+@pytest.fixture(autouse=True)
+def _architect_certificates(request, monkeypatch):
+    """Sending a milestone's demand needs the architect's certificate. Tests about other parts of
+    demands don't upload one, so the rule is switched off for them; tests marked `certificates`
+    keep it."""
+    if request.node.get_closest_marker("certificates"):
+        return
+    from app.services import demands
+
+    async def none_needed(db, project_id, ledger, seqs):
+        return [], []
+
+    monkeypatch.setattr(demands, "certificates", none_needed)

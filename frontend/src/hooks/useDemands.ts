@@ -10,7 +10,7 @@ export interface Demand {
   issued_on?: string | null; days_passed?: number | null; period_days?: number | null; can_follow_up?: boolean;
   follow_ups?: { sent_at: string; by: string | null; days_passed: number; days_left: number; status: string | null; reason: string | null }[]; note: string | null; cancel_reason: string | null;
   issue_method: IssueMethod | null; prepared_by: UserBrief | null; submitted_by: UserBrief | null; approved_by: UserBrief | null; issued_by: UserBrief | null;
-  issued_at: string | null; supersedes: string | null; can_submit: boolean; can_approve: boolean; can_issue: boolean; waiting_for_agreement?: boolean; can_cancel: boolean;
+  issued_at: string | null; supersedes: string | null; can_submit: boolean; can_approve: boolean; can_issue: boolean; waiting_for_agreement?: boolean; needs_certificate?: string | null; can_cancel: boolean;
 }
 export interface Demands {
   demands: Demand[]; can_create: { seq: number; name: string; outstanding: number }[]; ledger_approved: boolean;
@@ -21,6 +21,7 @@ export interface Milestone {
   id: number | null; name: string; status: "planned" | "reported" | "verified"; completed_on: string | null; note: string | null; returned_reason: string | null;
   reported_by: UserBrief | null; reported_at: string | null; verified_by: UserBrief | null; verified_at: string | null;
   evidence: { id: number; file_name: string; file_type: string; url: string }[]; can_report: boolean; can_verify: boolean;
+  architect_certificate?: { file_name: string; url: string; by: string | null; at: string } | null; can_upload_certificate?: boolean;
   phase?: string | null; building_label?: string | null; planned_on?: string | null; percent_complete?: number | null; responsible_pm?: UserBrief | null;
   delay_reason?: string | null; revised_expected_on?: string | null; schedule_impact?: string | null; impact_recorded_by?: UserBrief | null;
   impact_approved_by?: UserBrief | null; impact_approved_at?: string | null; can_approve_impact?: boolean;

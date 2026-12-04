@@ -21,6 +21,9 @@ from pydantic import BaseModel
 
 DEFAULT_TEMPLATE: dict[str, Any] = {
     "demand_due_days": 15,  # days to pay after a stage is demanded
+    "interest_base_pct": 8.95,  # interest on delayed own contribution: base rate (e.g. SBI MCLR) ...
+    "interest_margin_pct": 2.0,  # ... plus this margin, a year
+    "gst_interest_pct": 18.0,  # interest on delayed GST, a year
     "developer_name": "",
     "site_address": "",
     "rera_number": "",

@@ -1,6 +1,6 @@
 """Milestone verification -> stages demanded -> draft demands; demand amounts; the demand letter."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,8 +16,8 @@ from app.models.postsales import CaseStatus, CustomerProfile, PostSalesCase
 from app.models.project import Project
 from app.models.project_legal import ProjectBank, ProjectLegal
 from app.models.user import User
+from app.services import demand_interest, payments
 from app.services import ledger as ledger_svc
-from app.services import payments
 from app.services import postsales as cases
 from app.services.cost_sheet import merged
 
@@ -221,7 +221,12 @@ async def letter(db: AsyncSession, demand: Demand, case: PostSalesCase, ledger: 
             "branch": bank.branch if bank else None,
         },
         "notes": notes,
+        "interest": await demand_interest.block(db, case, ledger, demand.stage_seq, ist_today()),
     }
+
+
+def ist_today() -> date:
+    return datetime.now(UTC).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
 
 
 def readable(snapshot: dict) -> dict:
@@ -230,3 +235,70 @@ def readable(snapshot: dict) -> dict:
     enc = out["bank"].pop("account_enc", None)
     out["bank"]["account"] = decrypt(enc) if enc else None
     return out
+
+
+# ------------------------------------------------------------------ architect's certificates
+CERT_FOLDER = "milestones"
+BUNDLE_FOLDER = "demand_attachments"
+
+
+async def certificates(
+    db: AsyncSession, project_id: int, ledger: Ledger, seqs: list[int]
+) -> tuple[list[ProjectMilestone], list[str]]:
+    """For these stages: the milestones with an architect's certificate, and the names of milestone stages that
+    still need one. Stages not tied to a construction milestone (booking, dates) need none."""
+    from sqlalchemy import func
+
+    found, missing = [], []
+    for seq in seqs:
+        item = next((i for i in ledger.schedule if i.seq == seq), None)
+        if item is None or item.trigger_type != TriggerType.on_milestone or not item.milestone:
+            continue
+        m = await db.scalar(
+            select(ProjectMilestone).where(
+                ProjectMilestone.project_id == project_id,
+                func.lower(ProjectMilestone.name) == item.milestone.strip().lower(),
+            )
+        )
+        if m is not None and m.architect_cert_path:
+            if m not in found:
+                found.append(m)
+        elif item.milestone not in missing:
+            missing.append(item.milestone)
+    return found, missing
+
+
+def missing_message(missing: list[str]) -> str:
+    names = ", ".join(missing)
+    return (
+        f"Upload the architect's certificate for {names} first "
+        "(Projects, the project, Construction milestones)"
+    )
+
+
+def certificate_attachment(found: list[ProjectMilestone]) -> tuple[str, str] | None:
+    """One certificate as it is; several (stages sent together) merged into one PDF."""
+    if not found:
+        return None
+    if len(found) == 1:
+        m = found[0]
+        return f"{CERT_FOLDER}/{m.architect_cert_path}", f"Architect certificate - {m.name}.pdf"
+    import io
+    import uuid
+    from pathlib import Path
+
+    from pypdf import PdfWriter
+
+    from app.core.config import get_settings
+    from app.services import receipts as files
+
+    w = PdfWriter()
+    for m in found:
+        w.append(str(files.receipt_file(m.architect_cert_path, CERT_FOLDER)))
+    out = io.BytesIO()
+    w.write(out)
+    folder = Path(get_settings().file_storage_path) / BUNDLE_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{uuid.uuid4().hex}.pdf"
+    (folder / name).write_bytes(out.getvalue())
+    return f"{BUNDLE_FOLDER}/{name}", "Architect certificates.pdf"
