@@ -85,6 +85,23 @@ npm run typecheck
 npm test
 ```
 
+## Bank reconciliation (Stage 6)
+
+Menu: **Bank reconciliation** (admin, finance, finance approver, CRM manager, management, auditor).
+
+- **Import:** finance or admin uploads the collection account's statement, as a CSV or Excel file exported from net banking. The header row is found automatically. Columns are recognised by their usual names: Date, Value date, Narration/Description, Ref/Cheque/UTR, Credit/Deposit (or Amount with a Cr/Dr column), Balance.
+- **What is kept:** only credits are kept. Lines already imported are skipped, so overlapping statements can be uploaded safely.
+- **Automatic matching:** a credit is matched automatically when an open receipt in the project has the same amount and its UTR or cheque number appears in the line. Otherwise the line shows a suggestion: a same-amount receipt within 7 days, or the customer whose booking code or name is in the narration.
+- **Actions on an unmatched line:**
+  - **Match…** links it to a same-amount receipt.
+  - **Create receipt…** records a receipt for the chosen customer with the credit's amount, date and reference. The receipt then waits for a finance approver's confirmation like any receipt.
+  - **Ignore…** (reason required) is for bank interest, charges and transfers between own accounts.
+- **Reopen:** a finance approver or admin can reopen a matched or ignored line, with a reason.
+- **Match again** re-runs automatic matching, for example after receipts are recorded. **Export CSV** downloads the current view.
+- **Receipts tab:** a receipt found in the bank statement shows **In bank statement**.
+- **MIS:** MIS › Finance has an **Unmatched bank transactions** report.
+- **Deploying:** adds migration `1835d8c92539` and the `openpyxl` dependency; `deploy.sh` installs both.
+
 ## Centralize (all customers, slab-wise collections)
 
 Left menu → **Centralize** (under Dashboard, Projects and Leads; the page lives at `/collections`). One table of every post-sales customer across all projects:

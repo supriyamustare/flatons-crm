@@ -165,7 +165,7 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
                 <td className={cx("px-3 py-2 text-right tabular-nums", (r.status === "bounced" || r.status === "reversed") && "line-through")}>{inr(r.amount)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{r.status === "bounced" || r.status === "reversed" ? <span aria-label="Not counted">—</span> : <>{inr(r.matched)}
                   {r.matched < r.amount && <span className="block text-xs text-muted">{inr(r.amount - r.matched)} advance</span>}</>}</td>
-                <td className="px-3 py-2"><Badge tone={tone(r.status)}>{statusLabel(r)}</Badge>{r.doc_sent_at && <> <Badge tone="gold">Receipt sent</Badge></>}
+                <td className="px-3 py-2"><Badge tone={tone(r.status)}>{statusLabel(r)}</Badge>{r.doc_sent_at && <> <Badge tone="gold">Receipt sent</Badge></>}{r.bank_matched && <> <Badge tone="neutral">In bank statement</Badge></>}
                   <span className="block text-xs text-muted">by {r.recorded_by?.full_name ?? "—"}{r.confirmed_by ? `; confirmed by ${r.confirmed_by.full_name}` : ""}</span></td>
                 <td className="px-3 py-2"><div className="flex flex-wrap justify-end gap-1">
                   {r.can_match && <Button variant="ghost" onClick={() => setOpen({ kind: "match", r })}>Match</Button>}

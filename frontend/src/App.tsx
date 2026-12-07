@@ -30,6 +30,7 @@ const TicketPage = lazy(() => import("./pages/service/TicketPage").then((m) => (
 const CommunicationsPage = lazy(() => import("./pages/comms/CommunicationsPage").then((m) => ({ default: m.CommunicationsPage })));
 const PortalApp = lazy(() => import("./portal/PortalApp").then((m) => ({ default: m.PortalApp })));
 const CollectionsPage = lazy(() => import("./pages/collections/CollectionsPage").then((m) => ({ default: m.CollectionsPage })));
+const BankPage = lazy(() => import("./pages/bank/BankPage").then((m) => ({ default: m.BankPage })));
 const MisPage = lazy(() => import("./pages/mis/MisPage").then((m) => ({ default: m.MisPage })));
 const CalendarPage = lazy(() => import("./pages/calendar/CalendarPage").then((m) => ({ default: m.CalendarPage })));
 const InspectionReportPage = lazy(() => import("./pages/postsales/InspectionReportPage").then((m) => ({ default: m.InspectionReportPage })));
@@ -90,6 +91,7 @@ export function AppRoutes() {
             <Route path="calendar" element={<CalendarPage />} />
             <Route path="collections" element={<CollectionsPage />} />
             <Route path="mis" element={<MisPage />} />
+            <Route path="bank" element={<BankPage />} />
             <Route path="communications" element={<CommunicationsPage />} />
             <Route path="service" element={<ServicePage />} />
             <Route path="service/settings" element={<ServiceSettingsPage />} />

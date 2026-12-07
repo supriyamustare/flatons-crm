@@ -127,6 +127,7 @@ class ReceiptOut(BaseModel):
     doc_sent_at: datetime | None = (
         None  # when its receipt document was last emailed to the customer
     )
+    bank_matched: bool = False  # linked to a credit in an imported bank statement
 
 
 class StageRow(BaseModel):
@@ -209,6 +210,15 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
             )
         ).all()
     )
+    from app.models.bank import BankTransaction
+
+    banked = set(
+        await db.scalars(
+            select(BankTransaction.receipt_id).where(
+                BankTransaction.receipt_id.in_([r.id for r in receipts])
+            )
+        )
+    )
     out = []
     for r in reversed(receipts):  # newest first
         matched = sum(a.amount for a in r.allocations)
@@ -245,6 +255,7 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
                 can_reverse=is_checker
                 and r.status in (ReceiptStatus.recorded, ReceiptStatus.confirmed),
                 doc_sent_at=sent.get(r.id),
+                bank_matched=r.id in banked,
             )
         )
     stages = []

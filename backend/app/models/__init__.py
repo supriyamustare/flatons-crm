@@ -5,6 +5,7 @@ from app.models.agreement import Agreement, AgreementStatus
 from app.models.agreement_doc import AgreementDoc
 from app.models.appointment import Appointment, AppointmentKind, AppointmentStatus
 from app.models.audit import AuditLog
+from app.models.bank import BankStatement, BankTransaction
 from app.models.base import Base
 from app.models.booking import Booking, BookingEvent, BookingStatus, PaymentMode, PaymentPreference
 from app.models.call import CONNECTED_OUTCOMES, CallDirection, CallLog, CallOutcome
@@ -100,6 +101,8 @@ __all__ = [
     "AgreementDoc",
     "ReceiptDoc",
     "DemandDoc",
+    "BankStatement",
+    "BankTransaction",
     "DemandFollowUp",
     "UnitFile",
     "FundingPlan",

@@ -54,7 +54,7 @@ async def test_dashboard_and_finance_figures(login_as, db, case):
     )
     booking_due = p["due_total"] - plinth  # Booking (paid) + Plinth (unpaid) are due
     assert p["collection_efficiency_pct"] == round(100 * PAID / (booking_due + plinth), 1)
-    assert set(f["not_available"]) == {"unmatched_bank_transactions", "waivers", "tax_tds"}
+    assert set(f["not_available"]) == {"waivers", "tax_tds"} and f["unmatched_bank"] == []
     c = f["customers"][0]
     assert c["overdue"] == plinth and c["demanded_not_due"] == slab
 
