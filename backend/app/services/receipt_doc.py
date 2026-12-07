@@ -74,7 +74,16 @@ async def rows_for(db, r: Receipt) -> list[dict]:
         if a.stage_seq is not None:
             item = stages.get(a.stage_seq)
             room = max(0, (item.amount if item else a.amount) - earlier.get(a.stage_seq, 0))
-            cons = min(a.amount, room)
+            gst_room = max(
+                0,
+                (item.gst if item else 0)
+                - max(0, earlier.get(a.stage_seq, 0) - (item.amount if item else 0)),
+            )
+            if r.source == "gst":  # a GST payment pays the stage's GST first
+                cons = max(0, a.amount - gst_room)
+                cons = min(cons, room)
+            else:
+                cons = min(a.amount, room)
             earlier[a.stage_seq] = earlier.get(a.stage_seq, 0) + a.amount
             out.append(
                 {
@@ -121,7 +130,11 @@ async def context(db, case: PostSalesCase, r: Receipt, receipt_no: str) -> dict:
         x
         for x in [
             r.bank_name,
-            "Home loan disbursement" if r.source == "loan" else None,
+            "Home loan disbursement"
+            if r.source == "loan"
+            else "GST payment"
+            if r.source == "gst"
+            else None,
             r.payer_name,
         ]
         if x

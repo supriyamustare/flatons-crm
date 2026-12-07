@@ -48,6 +48,7 @@ BOUNCEABLE = (ReceiptMode.cheque, ReceiptMode.dd)
 class FundSource(enum.StrEnum):
     own = "own"  # the customer's own funds
     loan = "loan"  # disbursed by the lender
+    gst = "gst"  # the customer's own money paid towards GST (clears a stage's GST before its principal)
 
 
 class ReceiptStatus(enum.StrEnum):

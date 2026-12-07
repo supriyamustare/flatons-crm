@@ -67,7 +67,7 @@ function RecordReceipt({ d, caseId, onClose }: { d: Receipts; caseId: number; on
             {(Object.keys(MODE_LABELS) as ReceiptMode[]).map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}
           </SelectInput>
           <SelectInput label="Paid from" value={f.source} onChange={set("source")}>
-            <option value="own">Customer’s own funds</option><option value="loan">Loan disbursement</option>
+            <option value="own">Customer’s own funds</option><option value="loan">Loan disbursement</option><option value="gst">GST payment</option>
           </SelectInput>
           <TextInput label={f.mode === "cheque" || f.mode === "dd" ? "Cheque / DD number" : f.mode === "cash" ? "Reference (optional)" : f.mode ? "UTR / transaction reference" : "Reference"} value={f.reference} onChange={set("reference")} maxLength={60}
             hint={f.mode === "cash" ? "Optional for cash" : undefined} />
@@ -159,7 +159,7 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
             {d.receipts.map((r) => (
               <tr key={r.id} className={cx("border-t border-line align-top", (r.status === "bounced" || r.status === "reversed") && "text-muted")}>
                 <th scope="row" className="px-3 py-2 text-left font-normal"><span className="font-medium">{r.receipt_no}</span> <span className="text-xs text-muted">{r.received_on}</span>
-                  <span className="block text-xs text-muted">{r.source === "loan" ? "Loan disbursement" : "Own funds"}{r.payer_name ? ` · ${r.payer_name}` : ""}{r.from_booking ? " · from the booking" : ""}</span>
+                  <span className="block text-xs text-muted">{r.source === "loan" ? "Loan disbursement" : r.source === "gst" ? "GST payment" : "Own funds"}{r.payer_name ? ` · ${r.payer_name}` : ""}{r.from_booking ? " · from the booking" : ""}</span>
                   {r.void_reason && <span className="block text-xs text-danger">{statusLabel(r)}: {r.void_reason}</span>}</th>
                 <td className="px-3 py-2">{MODE_LABELS[r.mode]}{r.reference && <span className="block text-xs text-muted">{r.reference}</span>}</td>
                 <td className={cx("px-3 py-2 text-right tabular-nums", (r.status === "bounced" || r.status === "reversed") && "line-through")}>{inr(r.amount)}</td>

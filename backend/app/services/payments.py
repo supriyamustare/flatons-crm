@@ -18,21 +18,39 @@ class MatchError(ValueError):
     pass
 
 
+OWN = (FundSource.own, FundSource.gst)
+
+
+def split(amount: int, gst: int, paid: int, gst_paid: int) -> tuple[int, int]:
+    """What a stage's payments cover: (principal, GST). Payments clear the principal first, then GST,
+    except GST payments, which clear GST first (any excess goes to the principal)."""
+    other = paid - gst_paid
+    g = min(gst, gst_paid + max(0, other - amount))
+    p = min(amount, other + max(0, gst_paid - gst))
+    return p, g
+
+
 def position(ledger: Ledger, receipts: list[Receipt]) -> dict:
     confirmed = [r for r in receipts if r.status == ReceiptStatus.confirmed]
     paid_stage: dict[int, int] = defaultdict(int)
     paid_head: dict[ChargeHead, int] = defaultdict(int)
+    gst_stage: dict[int, int] = defaultdict(int)  # paid by GST payments (they clear GST first)
     for r in confirmed:
         for a in r.allocations:
             if a.stage_seq is not None:
                 paid_stage[a.stage_seq] += a.amount
+                if r.source == FundSource.gst:
+                    gst_stage[a.stage_seq] += a.amount
             else:
                 paid_head[a.charge_head] += a.amount
     return {
         "paid_by_stage": dict(paid_stage),
+        "gst_paid_by_stage": dict(gst_stage),
         "paid_by_head": dict(paid_head),
         "paid_other": sum(paid_head.values()),
-        "received_own": sum(r.amount for r in confirmed if r.source == FundSource.own),
+        # GST payments are the customer's own money too
+        "received_own": sum(r.amount for r in confirmed if r.source in OWN),
+        "received_gst": sum(r.amount for r in confirmed if r.source == FundSource.gst),
         "loan_disbursed": sum(r.amount for r in confirmed if r.source == FundSource.loan),
         "pending": sum(r.amount for r in receipts if r.status == ReceiptStatus.recorded),
     }
