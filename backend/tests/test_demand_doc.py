@@ -220,6 +220,6 @@ async def test_interest_shows_in_the_letter(login_as, db, case):
     own = simple(plinth.amount, 10.95, 15)
     assert (
         svc.money(own) in xml
-        and "8.95% + 2% = 10.95% a year" in xml
+        and "8.95% + 2% = 10.95% per annum" in xml
         and "GST on interest @18%" in xml
     )
