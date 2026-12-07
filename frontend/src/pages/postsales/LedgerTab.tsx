@@ -7,6 +7,7 @@ import { useToast } from "../../components/Toast";
 import { useCurrentUser } from "../../hooks/useAuth";
 import { STATUS_LABELS, TRIGGER_LABELS, inr, useLedger, useLedgerAction } from "../../hooks/useLedger";
 import type { Charge, ChargeHead, Item, Ledger, Trigger } from "../../hooks/useLedger";
+import { AdjustmentsPanel } from "./AdjustmentsPanel";
 import { errorMessage, formatDateTime } from "../../lib/api";
 
 const num = (v: string) => Math.round(Number(v.replace(/[,₹\s]/g, "")) || 0);
@@ -205,6 +206,7 @@ export function LedgerTab({ caseId }: { caseId: number }) {
           </div>
         </section>
       </div>
+      <AdjustmentsPanel caseId={caseId} />
       {open === "charges" && <ChargesEditor l={l} caseId={caseId} onClose={() => setOpen(null)} />}
       {open === "schedule" && <ScheduleEditor l={l} caseId={caseId} onClose={() => setOpen(null)} />}
       {open === "funding" && <FundingEditor l={l} caseId={caseId} onClose={() => setOpen(null)} />}

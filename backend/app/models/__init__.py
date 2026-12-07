@@ -1,5 +1,6 @@
 """Import every model here so Alembic autogenerate can see it."""
 
+from app.models.adjustment import Adjustment, AdjustmentKind, AdjustmentStatus, AdjustmentTarget
 from app.models.aftersales import Defect, DefectFile, FacilityHandover, WarrantyItem
 from app.models.agreement import Agreement, AgreementStatus
 from app.models.agreement_doc import AgreementDoc
@@ -81,6 +82,7 @@ from app.models.project_update import (
 )
 from app.models.receipt_doc import ReceiptDoc
 from app.models.task import FollowUpTask, TaskStatus, TaskType
+from app.models.tds import TdsCredit
 from app.models.ticket import (
     ClosureReason,
     Priority,
@@ -103,6 +105,11 @@ __all__ = [
     "DemandDoc",
     "BankStatement",
     "BankTransaction",
+    "TdsCredit",
+    "Adjustment",
+    "AdjustmentKind",
+    "AdjustmentStatus",
+    "AdjustmentTarget",
     "DemandFollowUp",
     "UnitFile",
     "FundingPlan",

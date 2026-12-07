@@ -104,22 +104,29 @@ async def test_the_receipt_is_filled_from_the_format(login_as, db, case):
     assert "Booking" in xml and "Advance" not in xml  # fully matched to the Booking stage
 
 
-async def test_consideration_first_then_gst_and_advance(login_as, db, case):
-    """The Booking stage is Rs 3,22,500 + Rs 3,225 GST. The booking amount pays the consideration; the next
-    receipt finishes the stage's GST and leaves the rest as an advance."""
-    fin, chk, _ = await confirmed(login_as, db, case)
-    body = rec(10_000, ref="UTR-GST", matches=[{"stage_seq": 1, "amount": 3_225}])
-    r2 = (await fin.post(f"/api/post-sales/cases/{case}/receipts", json=body)).json()["receipts"][
-        0
-    ]["id"]
-    await chk.post(f"/api/post-sales/cases/{case}/receipts/{r2}/confirm")
+async def test_paid_from_decides_the_column(login_as, db, case):
+    """Own funds go entirely under Towards Consideration (an unmatched rest is an advance); a GST payment goes
+    entirely under ST/GST, never split between the two."""
     from app.models.payment import Receipt
 
-    rows = await svc.rows_for(db, await db.get(Receipt, r2))
-    assert rows == [
-        {"name": "Booking", "cons": 0, "gst": 3_225},
+    fin, chk, _ = await confirmed(login_as, db, case)
+    own = rec(10_000, ref="UTR-OWN", matches=[{"stage_seq": 1, "amount": 3_225}])
+    r2 = (await fin.post(f"/api/post-sales/cases/{case}/receipts", json=own)).json()["receipts"][0][
+        "id"
+    ]
+    await chk.post(f"/api/post-sales/cases/{case}/receipts/{r2}/confirm")
+    assert await svc.rows_for(db, await db.get(Receipt, r2)) == [
+        {"name": "Booking", "cons": 3_225, "gst": 0},
         {"name": "Advance (to be adjusted)", "cons": 6_775, "gst": 0},
     ]
+    gst = rec(5_000, ref="UTR-GST", source="gst", matches=[{"stage_seq": 2, "amount": 4_000}])
+    r3 = (await fin.post(f"/api/post-sales/cases/{case}/receipts", json=gst)).json()["receipts"][0][
+        "id"
+    ]
+    await chk.post(f"/api/post-sales/cases/{case}/receipts/{r3}/confirm")
+    rows = await svc.rows_for(db, await db.get(Receipt, r3))
+    assert [(x["cons"], x["gst"]) for x in rows] == [(0, 4_000), (0, 1_000)]
+    assert rows[1]["name"] == "Advance (to be adjusted)"
 
 
 async def test_only_confirmed_receipts_and_only_staff_who_prepare_them(login_as, db, case):

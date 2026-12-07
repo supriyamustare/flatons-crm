@@ -85,6 +85,48 @@ npm run typecheck
 npm test
 ```
 
+## Credit notes, debit notes and waivers (maker-checker)
+
+Ledger tab › **Credit notes, debit notes and waivers**. Finance or admin proposes; a finance approver approves. The approver must be someone other than the proposer, so an admin can't approve their own. Adjustments can be made only on an approved ledger; while the ledger is a draft, finance edits it directly.
+
+- **Credit or debit note on a payment stage:**
+  - Changes the stage and the agreement value. GST at the ledger's rate moves with it.
+  - Added as a charge line: a discount for a credit note; the chosen head (base price, floor rise, PLC, parking or amenities) for a debit note.
+- **Credit or debit note on a statutory or other charge:** lowers that charge or adds a new one.
+- **Waiver:**
+  - **On a charge:** lowers that charge.
+  - **On interest:** takes a percentage off one stage's interest in demand letters. Interest isn't booked in the ledger, so the ledger doesn't change.
+- **On approval:** the approved ledger changes as a new version, and balances, demands and the statement all follow.
+- **Limits:** a credit can't take a stage or charge below what receipts are already matched to it.
+- **Withdraw or reject:** the proposer (or an admin) can withdraw a pending adjustment; the approver can reject one with a reason.
+- **Reports:** numbered CN-, DN- and WV-. They appear on the statement of account and in MIS › Finance › Adjustments.
+- **Deploying:** adds migration `8c4d2e6f1a37`; `deploy.sh` applies it.
+
+## Receipt letter columns
+
+"Paid from" decides the column on the receipt letter. A **GST** payment is shown entirely under *ST/GST*. **Own funds**, a **loan disbursement** or **TDS** is shown entirely under *Towards Consideration*. The amount is no longer split between the two.
+
+## TDS on the flat (section 194-IA)
+
+When the agreement value is Rs 50 lakh or more, the buyer pays 99% to the company and deposits 1% with the government through Form 26QB. They then give us Form 16B, the TDS certificate from TRACES.
+
+- **Receipts tab › TDS section:**
+  - Shows the TDS expected so far: 1% of the stage principal paid, with GST left out.
+  - Shows the amounts credited, waiting for confirmation and short.
+  - Below Rs 50 lakh it says TDS isn't required, but a deposit can still be credited.
+- **Record TDS** (finance or admin) takes the amount, deposit date, Form 26QB acknowledgement number, the buyer's PAN (suggested from KYC) and, optionally, the Form 16B number.
+  - It creates a receipt with *Paid from: TDS*, matched to the oldest unpaid stages like any payment.
+  - The same acknowledgement can't be recorded twice.
+  - The total TDS can't exceed 1% of everything payable.
+- **Upload Form 16B** takes a PDF, plus the certificate number.
+  - A finance approver can confirm the TDS credit only after the Form 16B is uploaded. Until then the receipt shows "Needs the Form 16B".
+  - Once confirmed, the credit counts as the customer's own money in balances, interest and the OCR. No "payment received" message is sent for it.
+- **Ordinary receipts** can't be recorded with *Paid from: TDS*.
+- **Bank reconciliation** never offers TDS credits as matches, since that money goes to the government, not to our account.
+- **MIS:** MIS › Finance has a **TDS** report listing customers who are short, waiting for confirmation, or missing a Form 16B.
+- **Fix:** a cancellation's "own funds" figure now includes GST payments and TDS credits.
+- **Deploying:** adds migration `5b0e3c7a9d21`; `deploy.sh` applies it.
+
 ## Bank reconciliation (Stage 6)
 
 Menu: **Bank reconciliation** (admin, finance, finance approver, CRM manager, management, auditor).

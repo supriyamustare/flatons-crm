@@ -11,7 +11,7 @@ from app.core.deps import DbSession, require_role
 from app.models.funding import FundingPlan
 from app.models.ledger import Ledger
 from app.models.loan import Loan
-from app.models.payment import FundSource, Receipt, ReceiptStatus
+from app.models.payment import Receipt, ReceiptStatus
 from app.models.postsales import PostSalesCase
 from app.models.user import POSTSALES_ROLES, Role, User
 from app.schemas.common import PlainText
@@ -54,7 +54,7 @@ async def state(db: DbSession, case: PostSalesCase, user: User) -> dict:
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
     loan = await db.scalar(select(Loan).where(Loan.case_id == case.id, Loan.closed_at.is_(None)))
     receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
-    own_r = [r for r in receipts if r.source in (FundSource.own, FundSource.gst)]
+    own_r = [r for r in receipts if r.source in payments.OWN]
     received_own = sum(r.amount for r in own_r if r.status == ReceiptStatus.confirmed)
     pending_own = sum(r.amount for r in own_r if r.status == ReceiptStatus.recorded)
     total = ledger_svc.totals(ledger).total_payable if ledger else None

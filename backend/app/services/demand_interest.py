@@ -63,7 +63,7 @@ async def block(db, case: PostSalesCase, ledger: Ledger, before_seq: int, as_of:
             select(Receipt).where(
                 Receipt.case_id == case.id,
                 Receipt.status == ReceiptStatus.confirmed,
-                Receipt.source.in_((FundSource.own, FundSource.gst)),
+                Receipt.source.in_(payments.OWN),
             )
         )
     )
@@ -75,6 +75,20 @@ async def block(db, case: PostSalesCase, ledger: Ledger, before_seq: int, as_of:
                 own_paid[a.stage_seq] = own_paid.get(a.stage_seq, 0) + a.amount
                 if r.source == FundSource.gst:
                     gst_paid[a.stage_seq] = gst_paid.get(a.stage_seq, 0) + a.amount
+    from app.models.adjustment import Adjustment, AdjustmentStatus, AdjustmentTarget
+    from app.services.adjustments import interest_waivers
+
+    waived = interest_waivers(
+        list(
+            await db.scalars(
+                select(Adjustment).where(
+                    Adjustment.case_id == case.id,
+                    Adjustment.target == AdjustmentTarget.interest,
+                    Adjustment.status == AdjustmentStatus.approved,
+                )
+            )
+        )
+    )
     rows = []
     for i in sorted(ledger.schedule, key=lambda x: x.seq):
         if (
@@ -91,15 +105,19 @@ async def block(db, case: PostSalesCase, ledger: Ledger, before_seq: int, as_of:
         gst_unpaid = i.gst - g  # (GST payments: GST first)
         if own_unpaid <= 0 and gst_unpaid <= 0:
             continue
+        keep = 1 - waived.get(i.seq, 0.0) / 100  # an approved waiver takes a share off this stage
+        if keep <= 0:
+            continue
         rows.append(
             {
                 "stage": i.name,
                 "due_date": i.due_date.isoformat(),
                 "days": days,
                 "own_unpaid": own_unpaid,
-                "own_interest": simple(own_unpaid, own_pct, days),
+                "own_interest": round(simple(own_unpaid, own_pct, days) * keep, 2),
                 "gst_unpaid": gst_unpaid,
-                "gst_interest": simple(gst_unpaid, gst_pct, days),
+                "gst_interest": round(simple(gst_unpaid, gst_pct, days) * keep, 2),
+                "waived_pct": round((1 - keep) * 100, 2),
             }
         )
     total = round(sum(r["own_interest"] + r["gst_interest"] for r in rows), 2)

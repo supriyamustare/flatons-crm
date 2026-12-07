@@ -122,4 +122,6 @@ async def test_one_click_lists_milestones_without_certificate_and_merges_several
     )
     assert len(msgs) == 2 and all(m.attachment_name.startswith("Demand DMD-") for m in msgs)
     merged = comms.attachment_file(msgs[0].attachment_path).read_bytes()
-    assert len(PdfReader(io.BytesIO(merged)).pages) == 3  # the letter + Plinth + 1st Slab certificates
+    assert (
+        len(PdfReader(io.BytesIO(merged)).pages) == 3
+    )  # the letter + Plinth + 1st Slab certificates
