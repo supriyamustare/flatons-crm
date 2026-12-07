@@ -42,7 +42,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 BUCKETS = (("1-30", 1, 30), ("31-60", 31, 60), ("61-90", 61, 90), ("90+", 91, 10**6))
 NOT_AVAILABLE = {
     "waivers": "There's no waiver approval process yet; cancellation deductions are listed under adjustments.",
-    "tax_tds": "TDS isn't captured on receipts yet, so it can't be reconciled.",
 }
 
 
@@ -170,6 +169,7 @@ async def money(db, f: Filters) -> list[dict]:
                 "stages": stages,
                 "receipts": receipts,
                 "project_id": case.booking.project_id,
+                "tds": await _tds(db, case.id, ledger, receipts),
             }
         )
     return out
@@ -406,8 +406,42 @@ async def finance(db, f: Filters) -> dict:
             if not r["has_ledger"]
         ],
         "unmatched_bank": await unmatched_bank(db, f),
+        "tds": [
+            {
+                **{k: r[k] for k in ("case_id", "case_code", "customer", "project", "unit")},
+                **{
+                    k: r["tds"][k]
+                    for k in (
+                        "agreement_value",
+                        "principal_paid",
+                        "expected",
+                        "verified",
+                        "awaiting",
+                        "shortfall",
+                        "certificates_missing",
+                    )
+                },
+            }
+            for r in live
+            if r["tds"]["applicable"]
+            and (r["tds"]["shortfall"] or r["tds"]["awaiting"] or r["tds"]["certificates_missing"])
+        ],
         "not_available": NOT_AVAILABLE,
     }
+
+
+async def _tds(db, case_id: int, ledger, receipts) -> dict:
+    from app.models.tds import TdsCredit
+    from app.services import tds
+
+    certified = set(
+        await db.scalars(
+            select(TdsCredit.receipt_id).where(
+                TdsCredit.case_id == case_id, TdsCredit.cert_path.is_not(None)
+            )
+        )
+    )
+    return tds.position(ledger, receipts, certified)
 
 
 async def unmatched_bank(db, f: Filters) -> list[dict]:

@@ -81,6 +81,7 @@ from app.models.project_update import (
 )
 from app.models.receipt_doc import ReceiptDoc
 from app.models.task import FollowUpTask, TaskStatus, TaskType
+from app.models.tds import TdsCredit
 from app.models.ticket import (
     ClosureReason,
     Priority,
@@ -103,6 +104,7 @@ __all__ = [
     "DemandDoc",
     "BankStatement",
     "BankTransaction",
+    "TdsCredit",
     "DemandFollowUp",
     "UnitFile",
     "FundingPlan",

@@ -85,6 +85,27 @@ npm run typecheck
 npm test
 ```
 
+## TDS on the flat (section 194-IA)
+
+When the agreement value is Rs 50 lakh or more, the buyer pays 99% to the company and deposits 1% with the government through Form 26QB. They then give us Form 16B, the TDS certificate from TRACES.
+
+- **Receipts tab › TDS section:**
+  - Shows the TDS expected so far: 1% of the stage principal paid, with GST left out.
+  - Shows the amounts credited, waiting for confirmation and short.
+  - Below Rs 50 lakh it says TDS isn't required, but a deposit can still be credited.
+- **Record TDS** (finance or admin) takes the amount, deposit date, Form 26QB acknowledgement number, the buyer's PAN (suggested from KYC) and, optionally, the Form 16B number.
+  - It creates a receipt with *Paid from: TDS*, matched to the oldest unpaid stages like any payment.
+  - The same acknowledgement can't be recorded twice.
+  - The total TDS can't exceed 1% of everything payable.
+- **Upload Form 16B** takes a PDF, plus the certificate number.
+  - A finance approver can confirm the TDS credit only after the Form 16B is uploaded. Until then the receipt shows "Needs the Form 16B".
+  - Once confirmed, the credit counts as the customer's own money in balances, interest and the OCR. No "payment received" message is sent for it.
+- **Ordinary receipts** can't be recorded with *Paid from: TDS*.
+- **Bank reconciliation** never offers TDS credits as matches, since that money goes to the government, not to our account.
+- **MIS:** MIS › Finance has a **TDS** report listing customers who are short, waiting for confirmation, or missing a Form 16B.
+- **Fix:** a cancellation's "own funds" figure now includes GST payments and TDS credits.
+- **Deploying:** adds migration `5b0e3c7a9d21`; `deploy.sh` applies it.
+
 ## Bank reconciliation (Stage 6)
 
 Menu: **Bank reconciliation** (admin, finance, finance approver, CRM manager, management, auditor).

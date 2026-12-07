@@ -63,7 +63,7 @@ async def block(db, case: PostSalesCase, ledger: Ledger, before_seq: int, as_of:
             select(Receipt).where(
                 Receipt.case_id == case.id,
                 Receipt.status == ReceiptStatus.confirmed,
-                Receipt.source.in_((FundSource.own, FundSource.gst)),
+                Receipt.source.in_(payments.OWN),
             )
         )
     )

@@ -17,7 +17,8 @@ const fin = { as_of: "2026-11-23", period: {}, projects: [{ project: "Habitat", 
   totals: {}, own_contribution: { required: 0, received: 0, items: [] }, upcoming: { "7": { count: 0, amount: 0, items: [] }, "15": { count: 0, amount: 0, items: [] }, "30": { count: 0, amount: 0, items: [] } },
   ageing: {}, ageing_items: [{ case_id: 4, case_code: "PSC-00004", customer: "Anita Desai", project: "Habitat", unit: "1114", owner: "Pooja", "1-30": 0, "31-60": 450_000, "61-90": 0, "90+": 0, overdue: 450_000 }],
   customers: [], disbursement_pending: [], unallocated: [], failed_payments: [], refunds_pending: [], adjustments: [], no_ledger: [],
-  not_available: { tax_tds: "TDS isn't captured on receipts yet, so it can't be reconciled." } };
+  tds: [{ case_id: 4, case_code: "PSC-00004", customer: "Anita Desai", project: "Habitat", unit: "1114", principal_paid: 6_000_000, expected: 60_000, verified: 30_000, awaiting: 0, shortfall: 30_000, certificates_missing: 0 }],
+  not_available: { waivers: "There's no waiver approval process yet." } };
 
 describe("MIS", () => {
   it("shows the headline and opens an exception's report", async () => {
@@ -36,9 +37,12 @@ describe("MIS", () => {
   it("finance explains what isn't available; exports carry the filters", async () => {
     mockApi(makeUser("finance"), { get: { "/mis/options": options, "/mis/reports/finance": fin } });
     renderApp("/mis?tab=finance&project_id=1");
-    expect(await screen.findByRole("region", { name: "Not available yet" })).toHaveTextContent("TDS isn't captured");
+    expect(await screen.findByRole("region", { name: "Not available yet" })).toHaveTextContent("no waiver approval process");
     const ageing = screen.getByRole("region", { name: "Overdue receivables by age" });
     expect(within(ageing).getByRole("link", { name: "CSV" })).toHaveAttribute("href", "/api/mis/export/finance/ageing?project_id=1");
+    const tds = screen.getByRole("region", { name: "TDS (s.194-IA): short, unconfirmed or without Form 16B" });
+    expect(within(tds).getByRole("link", { name: "PSC-00004" })).toHaveAttribute("href", "/post-sales/4");
+    expect(within(tds).getAllByText("₹ 30,000", { selector: "td" })).toHaveLength(2); // credited and short
   });
 
   it("filters go to the server", async () => {

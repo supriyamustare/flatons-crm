@@ -134,6 +134,8 @@ async def context(db, case: PostSalesCase, r: Receipt, receipt_no: str) -> dict:
             if r.source == "loan"
             else "GST"
             if r.source == "gst"
+            else "TDS u/s 194-IA deposited by the purchaser"
+            if r.source == "tds"
             else None,
             r.payer_name,
         ]

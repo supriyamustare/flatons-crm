@@ -85,7 +85,10 @@ async def _open_receipts(db, project_id: int) -> list[tuple[Receipt, PostSalesCa
         .join(PostSalesCase, PostSalesCase.id == Receipt.case_id)
         .join(Booking, Booking.id == PostSalesCase.booking_id)
         .where(
-            Booking.project_id == project_id, Receipt.status.in_(LIVE), Receipt.id.not_in(linked)
+            Booking.project_id == project_id,
+            Receipt.status.in_(LIVE),
+            Receipt.id.not_in(linked),
+            Receipt.source != FundSource.tds,  # paid to the government, never in our bank account
         )
     )
     return list(rows.all())

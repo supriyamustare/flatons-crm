@@ -8,6 +8,7 @@ import { MODE_LABELS, statusLabel, useReceiptAction, useReceipts } from "../../h
 import type { Match, Receipt, ReceiptMode, Receipts } from "../../hooks/useReceipts";
 import { errorMessage, formatDateTime } from "../../lib/api";
 import { ReceiptDocDialog } from "./ReceiptDocDialog";
+import { TdsPanel } from "./TdsPanel";
 
 const num = (v: string) => Math.round(Number(v.replace(/[,₹\s]/g, "")) || 0);
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -159,7 +160,7 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
             {d.receipts.map((r) => (
               <tr key={r.id} className={cx("border-t border-line align-top", (r.status === "bounced" || r.status === "reversed") && "text-muted")}>
                 <th scope="row" className="px-3 py-2 text-left font-normal"><span className="font-medium">{r.receipt_no}</span> <span className="text-xs text-muted">{r.received_on}</span>
-                  <span className="block text-xs text-muted">{r.source === "loan" ? "Loan disbursement" : r.source === "gst" ? "GST" : "Own funds"}{r.payer_name ? ` · ${r.payer_name}` : ""}{r.from_booking ? " · from the booking" : ""}</span>
+                  <span className="block text-xs text-muted">{r.source === "loan" ? "Loan disbursement" : r.source === "gst" ? "GST" : r.source === "tds" ? `TDS (Form 26QB)${r.tds ? ` · FY ${r.tds.financial_year}` : ""}` : "Own funds"}{r.payer_name ? ` · ${r.payer_name}` : ""}{r.from_booking ? " · from the booking" : ""}</span>
                   {r.void_reason && <span className="block text-xs text-danger">{statusLabel(r)}: {r.void_reason}</span>}</th>
                 <td className="px-3 py-2">{MODE_LABELS[r.mode]}{r.reference && <span className="block text-xs text-muted">{r.reference}</span>}</td>
                 <td className={cx("px-3 py-2 text-right tabular-nums", (r.status === "bounced" || r.status === "reversed") && "line-through")}>{inr(r.amount)}</td>
@@ -170,7 +171,7 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
                 <td className="px-3 py-2"><div className="flex flex-wrap justify-end gap-1">
                   {r.can_match && <Button variant="ghost" onClick={() => setOpen({ kind: "match", r })}>Match</Button>}
                   {r.can_confirm && <Button variant="secondary" loading={act.isPending} onClick={() => act.mutate({ path: `/${r.id}/confirm` }, { onSuccess: () => toast(`${r.receipt_no} confirmed`) })}>Confirm</Button>}
-                  {r.status === "recorded" && !r.can_confirm && <span className="self-center text-xs text-muted">Waiting for a finance approver</span>}
+                  {r.status === "recorded" && !r.can_confirm && <span className="self-center text-xs text-muted">{r.source === "tds" && r.tds && !r.tds.certificate ? "Needs the Form 16B (TDS section below)" : "Waiting for a finance approver"}</span>}
                   {r.can_bounce && <Button variant="ghost" onClick={() => setOpen({ kind: "bounce", r })}>Bounced</Button>}
                   {r.can_reverse && <Button variant="ghost" onClick={() => setOpen({ kind: "reverse", r })}>{r.status === "recorded" ? "Reject" : "Reverse"}</Button>}
                   {r.status === "confirmed" && <Button variant="ghost" onClick={() => setOpen({ kind: "doc", r })}><FileText className="size-4" aria-hidden />Receipt</Button>}
@@ -180,6 +181,7 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
           </tbody>
         </table>
       </div>
+      <TdsPanel caseId={caseId} />
       <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-line">
         <table className="w-full min-w-[560px] text-sm">
           <caption className="px-3 pt-3 text-left font-semibold">Stages: paid and outstanding</caption>

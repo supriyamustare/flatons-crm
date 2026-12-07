@@ -18,7 +18,11 @@ class MatchError(ValueError):
     pass
 
 
-OWN = (FundSource.own, FundSource.gst)
+OWN = (
+    FundSource.own,
+    FundSource.gst,
+    FundSource.tds,
+)  # the customer's money (TDS is paid for them)
 
 
 def split(amount: int, gst: int, paid: int, gst_paid: int) -> tuple[int, int]:
