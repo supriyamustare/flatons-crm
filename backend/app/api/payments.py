@@ -128,6 +128,7 @@ class ReceiptOut(BaseModel):
         None  # when its receipt document was last emailed to the customer
     )
     bank_matched: bool = False  # linked to a credit in an imported bank statement
+    tds: dict | None = None  # for a TDS credit: Form 26QB / 16B details (see api/tds.py)
 
 
 class StageRow(BaseModel):
@@ -219,8 +220,15 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
             )
         )
     )
+    from app.models.tds import TdsCredit
+
+    credits = {
+        t.receipt_id: t
+        for t in await db.scalars(select(TdsCredit).where(TdsCredit.case_id == case.id))
+    }
     out = []
     for r in reversed(receipts):  # newest first
+        credit = credits.get(r.id)
         matched = sum(a.amount for a in r.allocations)
         out.append(
             ReceiptOut(
@@ -248,7 +256,8 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
                 can_match=is_maker and r.status == ReceiptStatus.recorded,
                 can_confirm=is_checker
                 and r.status == ReceiptStatus.recorded
-                and r.recorded_by_id != user.id,
+                and r.recorded_by_id != user.id
+                and (r.source != FundSource.tds or bool(credit and credit.cert_path)),
                 can_bounce=is_checker
                 and r.mode in BOUNCEABLE
                 and r.status in (ReceiptStatus.recorded, ReceiptStatus.confirmed),
@@ -256,6 +265,15 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
                 and r.status in (ReceiptStatus.recorded, ReceiptStatus.confirmed),
                 doc_sent_at=sent.get(r.id),
                 bank_matched=r.id in banked,
+                tds=None
+                if credit is None
+                else {
+                    "ack_no": credit.ack_no,
+                    "buyer_pan": credit.buyer_pan,
+                    "financial_year": credit.financial_year,
+                    "form16b_no": credit.form16b_no,
+                    "certificate": bool(credit.cert_path),
+                },
             )
         )
     stages = []
@@ -352,8 +370,22 @@ async def list_receipts(case_id: int, user: Viewer, db: DbSession) -> ReceiptsOu
 async def record(
     case_id: int, body: ReceiptIn, request: Request, user: Maker, db: DbSession
 ) -> ReceiptsOut:
+    if body.source == FundSource.tds:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            'Record TDS with "Record TDS" (it needs the Form 26QB acknowledgement and the buyer\'s PAN)',
+        )
     case = await _case(db, case_id)
-    ledger, receipts = await _load(db, case_id)
+    await add_receipt(db, case, body, user, request)
+    await db.commit()
+    return await summary(db, case, user)
+
+
+async def add_receipt(
+    db: DbSession, case: PostSalesCase, body: ReceiptIn, user: User, request: Request
+) -> Receipt:
+    """Checks and adds a receipt (not committed)."""
+    ledger, receipts = await _load(db, case.id)
     if ledger is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Generate the ledger first")
     if body.received_on < case.booking.booking_date - timedelta(days=60):
@@ -395,8 +427,7 @@ async def record(
         request,
         {"receipt": rno(r), "amount": r.amount, "mode": r.mode.value, "source": r.source.value},
     )
-    await db.commit()
-    return await summary(db, case, user)
+    return r
 
 
 async def _receipt(db: DbSession, case_id: int, rid: int) -> Receipt:
@@ -452,6 +483,15 @@ async def confirm(
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "The person who recorded a receipt can't confirm it"
         )
+    if r.source == FundSource.tds:
+        from app.models.tds import TdsCredit
+
+        credit = await db.get(TdsCredit, r.id)
+        if credit is None or not credit.cert_path:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Upload the buyer's Form 16B before confirming this TDS credit",
+            )
     r.status, r.confirmed_by_id, r.confirmed_at = (
         ReceiptStatus.confirmed,
         user.id,
@@ -460,17 +500,18 @@ async def confirm(
     _log(db, case, user, "receipt_confirmed", request, {"receipt": rno(r), "amount": r.amount})
     from app.services import comms
 
-    await comms.emit(
-        db,
-        "payment_received",
-        case,
-        {
-            "amount": r.amount,
-            "receipt_no": f"RCT-{r.id:05d}",
-            "received_on": r.received_on.strftime("%d %b %Y"),
-        },
-        r.id,
-    )
+    if r.source != FundSource.tds:  # a TDS credit isn't money received from the customer
+        await comms.emit(
+            db,
+            "payment_received",
+            case,
+            {
+                "amount": r.amount,
+                "receipt_no": f"RCT-{r.id:05d}",
+                "received_on": r.received_on.strftime("%d %b %Y"),
+            },
+            r.id,
+        )
     await db.commit()
     return await summary(db, case, user)
 

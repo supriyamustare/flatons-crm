@@ -1,8 +1,8 @@
 """Filling the payment receipt format for one receipt (docxtpl keeps the document's formatting).
 
-The receipt splits each payment by milestone: towards the consideration (the agreement cost) first, then the
-stage's GST, the way the ledger counts it. Statutory and other charges get their own rows; anything not yet
-matched shows as an advance."""
+The receipt lists each payment by milestone. "Paid from" decides the column: a GST payment goes entirely under
+ST/GST; own funds, a loan disbursement or TDS entirely under Towards Consideration. Statutory and other charges
+get their own rows; anything not yet matched shows as an advance."""
 
 from datetime import date
 from pathlib import Path
@@ -12,7 +12,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.models.inventory import Building, Floor
 from app.models.ledger import Ledger
-from app.models.payment import Allocation, Receipt, ReceiptMode, ReceiptStatus
+from app.models.payment import Receipt, ReceiptMode
 from app.models.postsales import CoApplicant, CustomerProfile, PostSalesCase
 from app.models.project_legal import ProjectLegal
 from app.services import ledger as ledger_svc
@@ -50,22 +50,19 @@ def _amt(n: int) -> str:
 
 
 async def rows_for(db, r: Receipt) -> list[dict]:
-    """This receipt by milestone. Earlier confirmed receipts on the same stage count first, so the split between
-    consideration and GST continues where they left off."""
+    """This receipt by milestone. The column follows "Paid from": a GST payment is shown entirely under ST/GST;
+    the customer's own funds, a loan disbursement or TDS entirely under Towards Consideration."""
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == r.case_id))
     stages = {i.seq: i for i in (ledger.schedule if ledger else [])}
-    earlier: dict[int, int] = {}
-    for seq, amount in await db.execute(
-        select(Allocation.stage_seq, Allocation.amount)
-        .join(Receipt, Receipt.id == Allocation.receipt_id)
-        .where(
-            Receipt.case_id == r.case_id,
-            Receipt.id < r.id,
-            Receipt.status == ReceiptStatus.confirmed,
-            Allocation.stage_seq.is_not(None),
-        )
-    ):
-        earlier[seq] = earlier.get(seq, 0) + amount
+    gst_payment = r.source == "gst"
+
+    def row(name: str, amount: int) -> dict:
+        return {
+            "name": name,
+            "cons": 0 if gst_payment else amount,
+            "gst": amount if gst_payment else 0,
+        }
+
     out = []
     allocs = sorted(
         r.allocations, key=lambda a: (a.stage_seq is None, a.stage_seq or 0, str(a.charge_head))
@@ -73,36 +70,12 @@ async def rows_for(db, r: Receipt) -> list[dict]:
     for a in allocs:
         if a.stage_seq is not None:
             item = stages.get(a.stage_seq)
-            room = max(0, (item.amount if item else a.amount) - earlier.get(a.stage_seq, 0))
-            gst_room = max(
-                0,
-                (item.gst if item else 0)
-                - max(0, earlier.get(a.stage_seq, 0) - (item.amount if item else 0)),
-            )
-            if r.source == "gst":  # a GST payment pays the stage's GST first
-                cons = max(0, a.amount - gst_room)
-                cons = min(cons, room)
-            else:
-                cons = min(a.amount, room)
-            earlier[a.stage_seq] = earlier.get(a.stage_seq, 0) + a.amount
-            out.append(
-                {
-                    "name": item.name if item else f"Stage {a.stage_seq}",
-                    "cons": cons,
-                    "gst": a.amount - cons,
-                }
-            )
+            out.append(row(item.name if item else f"Stage {a.stage_seq}", a.amount))
         else:
-            out.append(
-                {
-                    "name": ledger_svc.HEAD_LABELS.get(a.charge_head, str(a.charge_head)),
-                    "cons": a.amount,
-                    "gst": 0,
-                }
-            )
+            out.append(row(ledger_svc.HEAD_LABELS.get(a.charge_head, str(a.charge_head)), a.amount))
     rest = r.amount - sum(a.amount for a in r.allocations)
     if rest > 0:
-        out.append({"name": "Advance (to be adjusted)", "cons": rest, "gst": 0})
+        out.append(row("Advance (to be adjusted)", rest))
     return out
 
 
@@ -134,6 +107,8 @@ async def context(db, case: PostSalesCase, r: Receipt, receipt_no: str) -> dict:
             if r.source == "loan"
             else "GST"
             if r.source == "gst"
+            else "TDS u/s 194-IA deposited by the purchaser"
+            if r.source == "tds"
             else None,
             r.payer_name,
         ]

@@ -4,12 +4,13 @@ import { ErrorState } from "../../components/ui";
 import { inr, useLedger } from "../../hooks/useLedger";
 import { MODE_LABELS, statusLabel, useReceipts } from "../../hooks/useReceipts";
 import { useCase } from "../../hooks/usePostSales";
+import { useAdjustments } from "./AdjustmentsPanel";
 import { errorMessage } from "../../lib/api";
 
 /** Statement of account: charges, each stage paid and outstanding, every receipt. Print or save as PDF. */
 export function StatementPage() {
   const id = Number(useParams().caseId);
-  const c = useCase(id); const l = useLedger(id, true); const r = useReceipts(id);
+  const c = useCase(id); const l = useLedger(id, true); const r = useReceipts(id); const adj = useAdjustments(id);
   if (c.isPending || l.isPending || r.isPending) return <p className="p-8 text-muted">Preparing the statement…</p>;
   const err = c.error ?? l.error ?? r.error;
   if (err) return <div className="p-8"><ErrorState message={errorMessage(err, "Couldn’t load the statement.")} onRetry={() => { void c.refetch(); void l.refetch(); void r.refetch(); }} /></div>;
@@ -52,9 +53,21 @@ export function StatementPage() {
         <table className="mt-1 w-full border-collapse">
           <thead><tr className="bg-neutral-100">{["Receipt", "Date", "Mode / reference", "Amount", "Status"].map((h) => <th key={h} className={`${td} text-left`}>{h}</th>)}</tr></thead>
           <tbody>{[...rec.receipts].reverse().map((x) => (
-            <tr key={x.id}><td className={td}>{x.receipt_no}</td><td className={td}>{x.received_on}</td><td className={td}>{MODE_LABELS[x.mode]}{x.reference ? ` ${x.reference}` : ""}{x.source === "loan" ? " (loan)" : ""}</td>
+            <tr key={x.id}><td className={td}>{x.receipt_no}</td><td className={td}>{x.received_on}</td><td className={td}>{MODE_LABELS[x.mode]}{x.reference ? ` ${x.reference}` : ""}{x.source === "loan" ? " (loan)" : x.source === "tds" ? " (TDS, Form 26QB)" : x.source === "gst" ? " (GST)" : ""}</td>
               <td className={num}>{inr(x.amount)}</td><td className={td}>{statusLabel(x)}{x.void_reason ? `: ${x.void_reason}` : ""}</td></tr>))}</tbody>
         </table>
+        {(() => {
+          const done = (adj.data?.items ?? []).filter((x) => x.status === "approved");
+          return done.length > 0 && <>
+            <h2 className="mt-5 font-bold">Credit notes, debit notes and waivers</h2>
+            <table className="mt-1 w-full border-collapse"><thead><tr>{["Reference", "Date", "Type", "On", "Reason", "Amount"].map((h) => <th key={h} className={`${td} text-left font-semibold`}>{h}</th>)}</tr></thead>
+              <tbody>{done.map((x) => (
+                <tr key={x.id}><td className={td}>{x.number}</td><td className={td}>{x.checked_at ? new Date(x.checked_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : ""}</td>
+                  <td className={td}>{x.kind_label}</td><td className={td}>{x.what}</td><td className={td}>{x.reason}</td>
+                  <td className={num}>{x.target === "interest" ? `${x.waive_pct}% of interest` : `${x.kind === "debit_note" ? "+" : "−"} ${inr(x.amount + x.gst)}`}</td></tr>))}</tbody></table>
+            <p className="mt-1 text-[11px] text-neutral-600">Credit and debit notes are already included in the charges and payment schedule above.</p>
+          </>;
+        })()}
         <p className="mt-6 text-[11px] text-neutral-600">Only confirmed receipts count as received. Receipts waiting for confirmation, bounced or reversed are listed for reference. This statement is computer-generated.</p>
       </article>
     </div>

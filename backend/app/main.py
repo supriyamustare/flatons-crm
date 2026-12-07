@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
+    adjustments,
     aftersales,
     agreement_doc,
     agreements,
@@ -51,6 +52,7 @@ from app.api import (
     receipt_doc,
     reports,
     tasks,
+    tds,
     tickets,
     users,
     visits,
@@ -136,5 +138,7 @@ app.include_router(demand_bulk.router, prefix="/api")
 app.include_router(demand_doc.router, prefix="/api")
 app.include_router(demand_doc.files_router, prefix="/api")
 app.include_router(bank.router, prefix="/api")
+app.include_router(tds.router, prefix="/api")
+app.include_router(adjustments.router, prefix="/api")
 app.include_router(receipt_doc.files_router, prefix="/api")
 app.include_router(leads.router, prefix="/api")

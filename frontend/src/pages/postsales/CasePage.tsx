@@ -38,6 +38,7 @@ const HISTORY: Record<string, string> = {
   onboarding_clarification_required: "Clarification requested", onboarding_approved: "Onboarding approved",
   ledger_generated: "Ledger generated", ledger_charges: "Ledger charges changed", ledger_schedule: "Payment schedule changed", ledger_funding: "Funding changed",
   ledger_submitted: "Ledger sent for approval", ledger_approved: "Ledger approved", ledger_returned: "Ledger returned to finance", ledger_reopened: "Ledger reopened",
+  adjustment_proposed: "Adjustment proposed", adjustment_approved: "Adjustment approved", adjustment_rejected: "Adjustment rejected", adjustment_cancelled: "Adjustment withdrawn",
   receipt_recorded: "Receipt recorded", receipt_matched: "Receipt matching changed", receipt_confirmed: "Receipt confirmed", receipt_bounced: "Receipt bounced", receipt_reversed: "Receipt reversed",
   milestone_reached: "Construction milestone verified", demand_created: "Demand drafted", demand_submitted: "Demand sent for approval", demand_approved: "Demand approved",
   demand_returned: "Demand returned", demand_issued: "Demand issued", demand_cancelled: "Demand cancelled",

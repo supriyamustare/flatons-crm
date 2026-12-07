@@ -176,7 +176,7 @@ async def position(db: DbSession, case: PostSalesCase) -> dict:
     )
     return {
         "received": sum(r.amount for r in confirmed),
-        "received_own": sum(r.amount for r in confirmed if r.source.value == "own"),
+        "received_own": sum(r.amount for r in confirmed if r.source in payments.OWN),
         "loan_disbursed": sum(r.amount for r in confirmed if r.source.value == "loan"),
         "unconfirmed_receipts": sum(1 for r in receipts if r.status == ReceiptStatus.recorded),
         "outstanding_demands": outstanding,
