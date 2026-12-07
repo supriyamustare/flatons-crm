@@ -95,13 +95,13 @@ Filter by project or **agreement year** (or "No agreement yet"), or search by na
 Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
 API: `GET /api/collections`, `GET /api/collections/export`. No database change.
 
-## Receipts: "Paid from: GST payment"
+## Receipts: "Paid from: GST"
 
-Record receipt → **Paid from** has three choices: Customer's own funds, Loan disbursement and **GST payment**. A GST
+Record receipt → **Paid from** has three choices: Customer's own funds, Loan disbursement and **GST**. A GST
 payment is the customer's own money (it counts in own funds received, OCR and MIS), but it clears the matched stage's
 **GST first** and only then its principal, where other payments clear the principal first. This is used everywhere
 amounts are split: the demand letter's GST received (B), interest on late GST, and the receipt document's milestone
-table. The receipts list labels it "GST payment". Migration `979055ca1811` adds the value to `fund_source`.
+table. The receipts list labels it "GST". Migration `979055ca1811` adds the value to `fund_source`.
 
 ## Demand letter in the company format (Demand & Tax Invoice)
 
