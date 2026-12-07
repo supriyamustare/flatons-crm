@@ -22,6 +22,7 @@ dependencies = [
     "httpx (>=0.27)",
     "docxtpl (>=0.19,<0.20)",
     "pypdf (>=5,<7)",
+    "openpyxl (>=3.1,<4)",
 ]
 
 [tool.poetry]
@@ -65,6 +66,11 @@ select = ["E", "F", "I", "B", "UP"]
 "app/services/demand_doc.py" = ["E501"]
 "app/api/demand_doc.py" = ["E501"]
 "app/models/demand_doc.py" = ["E501"]
+"app/models/bank.py" = ["E501"]
+"app/services/bank_import.py" = ["E501"]
+"app/api/bank.py" = ["E501"]
+"tests/test_bank.py" = ["E501"]
+"alembic/versions/20261207_1835d8c92539_bank_statements_and_reconciliation.py" = ["E501"]
 "alembic/versions/20261207_c175a732a508_demand_letter_documents.py" = ["E501"]
 "tests/test_demand_doc.py" = ["E501"]
 "tests/test_demand_interest.py" = ["E501"]

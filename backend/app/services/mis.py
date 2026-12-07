@@ -41,7 +41,6 @@ from app.services.followups import promise_status
 IST = timezone(timedelta(hours=5, minutes=30))
 BUCKETS = (("1-30", 1, 30), ("31-60", 31, 60), ("61-90", 61, 90), ("90+", 91, 10**6))
 NOT_AVAILABLE = {
-    "unmatched_bank_transactions": "Needs bank-statement import, which isn't built yet.",
     "waivers": "There's no waiver approval process yet; cancellation deductions are listed under adjustments.",
     "tax_tds": "TDS isn't captured on receipts yet, so it can't be reconciled.",
 }
@@ -406,8 +405,37 @@ async def finance(db, f: Filters) -> dict:
             for r in rows
             if not r["has_ledger"]
         ],
+        "unmatched_bank": await unmatched_bank(db, f),
         "not_available": NOT_AVAILABLE,
     }
+
+
+async def unmatched_bank(db, f: Filters) -> list[dict]:
+    """Bank credits imported from statements and not yet matched to a receipt (nor ignored)."""
+    from app.models.bank import BankTransaction, BankTxnStatus
+    from app.models.project import Project
+
+    q = (
+        select(BankTransaction, Project.name)
+        .join(Project, Project.id == BankTransaction.project_id)
+        .where(BankTransaction.status == BankTxnStatus.unmatched)
+        .order_by(BankTransaction.txn_date)
+    )
+    if f.project_id:
+        q = q.where(BankTransaction.project_id == f.project_id)
+    t0 = today()
+    return [
+        {
+            "project": name,
+            "date": t.txn_date.isoformat(),
+            "days": (t0 - t.txn_date).days,
+            "narration": t.narration,
+            "reference": t.reference or "",
+            "amount": t.amount_paise // 100,
+            "suggestion": t.suggestion or "",
+        }
+        for t, name in await db.execute(q)
+    ]
 
 
 def _age(d: datetime | date | None) -> int | None:

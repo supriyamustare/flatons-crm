@@ -124,6 +124,8 @@ export function MisPage() {
           cols={[...WHO.slice(0, 4), ["receipt", "Receipt"], ["date", "Date"], ["mode", "Mode"], ["status", "Status"], ["amount", "Amount", "inr"], ["reason", "Reason"]]} />
         <Report id="refunds_pending" title="Refunds pending approval or payment" section="finance" params={params} rows={d.refunds_pending} cols={[...WHO, ["cancellation", "Cancellation"], ["stage", "Stage"], ["refund", "Refund", "inr"]]} />
         <Report id="adjustments" title="Adjustments (cancellation deductions)" section="finance" params={params} rows={d.adjustments} cols={[...WHO.slice(0, 4), ["cancellation", "Cancellation"], ["label", "Deduction"], ["basis", "Basis"], ["amount", "Amount", "inr"]]} />
+        <Report id="unmatched_bank" title="Unmatched bank transactions" section="finance" params={params} rows={d.unmatched_bank ?? []}
+          cols={[["project", "Project"], ["date", "Date"], ["days", "Days open"], ["narration", "Narration"], ["reference", "Reference"], ["amount", "Amount", "inr"], ["suggestion", "Suggestion"]]} />
         <Report id="no_ledger" title="Customers without a ledger yet" section="finance" params={params} rows={d.no_ledger} cols={WHO} />
         <section aria-label="Not available yet" className="rounded-xl bg-paper p-4 text-sm ring-1 ring-line"><h3 className="mb-1 font-semibold">Not available yet</h3>
           <ul className="list-disc space-y-1 pl-5 text-xs">{Object.entries(d.not_available as Record<string, string>).map(([k, v]) => <li key={k}><b>{{ unmatched_bank_transactions: "Unmatched bank transactions", waivers: "Waivers", tax_tds: "Tax and TDS reconciliation" }[k] ?? k}:</b> {v}</li>)}</ul></section>
