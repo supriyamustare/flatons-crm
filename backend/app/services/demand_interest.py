@@ -16,6 +16,7 @@ from app.models.ledger import Ledger
 from app.models.payment import FundSource, Receipt, ReceiptStatus
 from app.models.postsales import PostSalesCase
 from app.services import ledger as ledger_svc
+from app.services import payments
 from app.services.cost_sheet import merged
 
 
@@ -62,15 +63,18 @@ async def block(db, case: PostSalesCase, ledger: Ledger, before_seq: int, as_of:
             select(Receipt).where(
                 Receipt.case_id == case.id,
                 Receipt.status == ReceiptStatus.confirmed,
-                Receipt.source == FundSource.own,
+                Receipt.source.in_((FundSource.own, FundSource.gst)),
             )
         )
     )
     own_paid: dict[int, int] = {}
+    gst_paid: dict[int, int] = {}  # by GST payments, which clear GST first
     for r in receipts:
         for a in r.allocations:
             if a.stage_seq is not None:
                 own_paid[a.stage_seq] = own_paid.get(a.stage_seq, 0) + a.amount
+                if r.source == FundSource.gst:
+                    gst_paid[a.stage_seq] = gst_paid.get(a.stage_seq, 0) + a.amount
     rows = []
     for i in sorted(ledger.schedule, key=lambda x: x.seq):
         if (
@@ -82,9 +86,9 @@ async def block(db, case: PostSalesCase, ledger: Ledger, before_seq: int, as_of:
             continue
         days = (as_of - i.due_date).days
         share = own.get(i.seq, i.amount)
-        paid = own_paid.get(i.seq, 0)
-        own_unpaid = max(0, share - paid)  # own payments clear the consideration first, then GST
-        gst_unpaid = max(0, i.gst - max(0, paid - share))
+        p, g = payments.split(share, i.gst, own_paid.get(i.seq, 0), gst_paid.get(i.seq, 0))
+        own_unpaid = share - p  # own payments clear the consideration first, then GST
+        gst_unpaid = i.gst - g  # (GST payments: GST first)
         if own_unpaid <= 0 and gst_unpaid <= 0:
             continue
         rows.append(

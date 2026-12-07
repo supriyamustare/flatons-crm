@@ -48,16 +48,17 @@ def money(x: float) -> str:
 
 def figures(ledger: Ledger, receipts, stage_seq: int, as_of: date) -> dict:
     """(A) and (B): every stage demanded up to and including this one, less what was received towards it."""
-    paid = payments.position(ledger, receipts)["paid_by_stage"]
+    pos = payments.position(ledger, receipts)
+    paid, gst_paid = pos["paid_by_stage"], pos.get("gst_paid_by_stage", {})
     due = gst_due = got = gst_got = 0
     for i in ledger.schedule:
         if i.seq > stage_seq or not (i.seq == stage_seq or ledger_svc.is_due(i, as_of)):
             continue
-        p = paid.get(i.seq, 0)
+        p, g = payments.split(i.amount, i.gst, paid.get(i.seq, 0), gst_paid.get(i.seq, 0))
         due += i.amount
         gst_due += i.gst
-        got += min(p, i.amount)
-        gst_got += min(i.gst, max(0, p - i.amount))
+        got += p
+        gst_got += g
     cgst = gst_due // 2
     return {
         "due": due,

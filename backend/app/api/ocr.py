@@ -54,7 +54,7 @@ async def state(db: DbSession, case: PostSalesCase, user: User) -> dict:
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
     loan = await db.scalar(select(Loan).where(Loan.case_id == case.id, Loan.closed_at.is_(None)))
     receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
-    own_r = [r for r in receipts if r.source == FundSource.own]
+    own_r = [r for r in receipts if r.source in (FundSource.own, FundSource.gst)]
     received_own = sum(r.amount for r in own_r if r.status == ReceiptStatus.confirmed)
     pending_own = sum(r.amount for r in own_r if r.status == ReceiptStatus.recorded)
     total = ledger_svc.totals(ledger).total_payable if ledger else None
