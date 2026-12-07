@@ -134,7 +134,7 @@ async def context(
             "gst": money(gst_i),
             "gst_on_interest": money(tax_on_i),
             "total": money(own_i + gst_i + tax_on_i),
-            "own_label": f"{interest['base_rate']:g}% + {interest['margin']:g}% = {interest['own_rate']:g}% a year",
+            "own_label": f"{interest['base_rate']:g}% + {interest['margin']:g}% = {interest['own_rate']:g}% per annum",
             "gst_rate": f"{interest['gst_rate']:g}",
             "gst_on_interest_rate": f"{tax_rate:g}",
         },
