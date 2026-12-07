@@ -69,8 +69,10 @@ async def test_the_demand_waits_for_the_certificate_and_carries_it(login_as, db,
             CommMessage.event == "demand_issued", CommMessage.channel == "email"
         )
     )
-    assert m.attachment_name == "Architect certificate - Plinth.pdf"
-    assert comms.attachment_file(m.attachment_path).read_bytes() == CERT
+    # one PDF: the demand letter (company format), then the architect's certificate
+    assert m.attachment_name == f"Demand DMD-{did:05d}.pdf"
+    pdf = PdfReader(io.BytesIO(comms.attachment_file(m.attachment_path).read_bytes()))
+    assert len(pdf.pages) == 2
     assert "architect's certificate" in m.body
 
 
@@ -118,6 +120,6 @@ async def test_one_click_lists_milestones_without_certificate_and_merges_several
             )
         )
     )
-    assert len(msgs) == 2 and {m.attachment_name for m in msgs} == {"Architect certificates.pdf"}
+    assert len(msgs) == 2 and all(m.attachment_name.startswith("Demand DMD-") for m in msgs)
     merged = comms.attachment_file(msgs[0].attachment_path).read_bytes()
-    assert len(PdfReader(io.BytesIO(merged)).pages) == 2  # Plinth + 1st Slab
+    assert len(PdfReader(io.BytesIO(merged)).pages) == 3  # the letter + Plinth + 1st Slab certificates

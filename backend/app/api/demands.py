@@ -451,6 +451,10 @@ async def do_approve(
         request,
         {"demand": svc.code(d), "total_due": d.total_due},
     )
+    # the letter in the company's format, ready to review (made again, as of the day, when it's sent)
+    from app.api import demand_doc
+
+    await demand_doc.generate(db, case, d, user.id, today())
 
 
 @router.post("/{did}/return", response_model=DemandsOut)
@@ -488,9 +492,7 @@ async def issue(
     )
     if missing:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, svc.missing_message(missing))
-    await do_issue(
-        db, case, d, user, body.method, request, attachment=svc.certificate_attachment(found)
-    )
+    await do_issue(db, case, d, user, body.method, request, certificates=found)
     await db.commit()
     return await summary(db, case, user)
 
@@ -503,12 +505,32 @@ async def do_issue(
     method: IssueMethod,
     request: Request | None,
     send_email: bool = True,
-    attachment: tuple[str, str] | None = None,
+    certificates: list | None = None,
     extra_ctx: dict | None = None,
 ) -> None:
     """Issue an approved demand: due the payment period from today; the customer is emailed unless
     `send_email` is off (several stages sent together go in one letter: the latest, which carries the
-    earlier ones as earlier dues)."""
+    earlier ones as earlier dues). The email carries one PDF: the demand letter in the company's
+    format, then the architect's certificate(s)."""
+    attachment = None
+    if send_email:
+        from app.api import demand_doc
+
+        on = datetime.now(UTC).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
+        letter = await demand_doc.for_sending(
+            db, case, d, user.id, on, on + timedelta(days=svc.due_days(case.booking.project))
+        )
+        if letter is not None and not letter.pdf_path:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"The demand letter's PDF isn't ready ({letter.pdf_error or 'not made yet'}). "
+                "Open the letter, click Make PDF, then send again.",
+            )
+        attachment = svc.demand_attachment(
+            svc.code(d),
+            demand_doc.svc.path_of(letter.pdf_path) if letter is not None else None,
+            certificates or [],
+        )
     d.status, d.issued_by_id, d.issued_at, d.issue_method = (
         DemandStatus.issued,
         user.id,

@@ -7,6 +7,7 @@ import { DEMAND_STATUS, ISSUE_LABELS, useDemandAction, useDemands } from "../../
 import type { Demand, IssueMethod } from "../../hooks/useDemands";
 import { inr } from "../../hooks/useLedger";
 import { errorMessage, formatDateTime } from "../../lib/api";
+import { DemandDocDialog } from "./DemandDocDialog";
 
 function DueBadge({ days }: { days: number | null | undefined }) {
   if (days === null || days === undefined) return null;
@@ -34,6 +35,7 @@ export function DemandsTab({ caseId }: { caseId: number }) {
   const [open, setOpen] = useState<null | { kind: "issue" | "return" | "cancel"; d: Demand }>(null);
   const [method, setMethod] = useState<IssueMethod>("email"); const [reason, setReason] = useState(""); const [reissue, setReissue] = useState(true);
   const [show, setShow] = useState<"all" | "overdue" | "soon" | "open">("all");
+  const [letter, setLetter] = useState<Demand | null>(null);
   if (q.isPending) return <div className="h-40 animate-pulse rounded-xl bg-white" />;
   if (q.isError) return <Alert>{errorMessage(q.error)}</Alert>;
   const data = q.data;
@@ -87,7 +89,7 @@ export function DemandsTab({ caseId }: { caseId: number }) {
                     if (window.confirm(`Email ${d.demand_no} follow-up to the customer? It states the demand date, today, ${d.days_passed} days passed and ${d.days_left! >= 0 ? `${d.days_left} days remaining` : `overdue ${-d.days_left!} days`}.`))
                       act.mutate({ path: `/${d.id}/follow-up` }, { onSuccess: () => toast("Follow-up mail queued; the admins have been told") });
                   }}><Mail className="size-4" aria-hidden />Send follow-up mail</Button>}
-                  <a href={`/demand-letter/${caseId}/${d.id}`} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm ring-1 ring-line hover:bg-forest-50"><FileText className="size-4" aria-hidden />Letter</a>
+                  <Button variant="secondary" onClick={() => setLetter(d)}><FileText className="size-4" aria-hidden />Letter</Button>
                   {d.can_submit && <Button loading={act.isPending} disabled={!data.readiness?.ready} onClick={() => act.mutate({ path: `/${d.id}/submit` }, { onSuccess: () => toast(`${d.demand_no} sent for approval`) })}>Submit for approval</Button>}
                   {d.can_approve && <><Button loading={act.isPending} onClick={() => act.mutate({ path: `/${d.id}/approve` }, { onSuccess: () => toast(`${d.demand_no} approved`) })}>Approve</Button>
                     <Button variant="secondary" onClick={() => setOpen({ kind: "return", d })}>Return</Button></>}
@@ -105,6 +107,7 @@ export function DemandsTab({ caseId }: { caseId: number }) {
         </ul>
         </>
       )}
+      {letter && <DemandDocDialog caseId={caseId} did={letter.id} demandNo={letter.demand_no} onClose={() => setLetter(null)} />}
       {open?.kind === "issue" && (
         <Modal title={`Send ${open.d.demand_no} to the customer`} onClose={() => setOpen(null)}>
           <form className="space-y-3" onSubmit={(e: FormEvent) => { e.preventDefault(); act.mutate({ path: `/${open.d.id}/issue`, body: { method } }, done(`${open.d.demand_no} issued`)); }}>

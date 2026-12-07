@@ -62,7 +62,7 @@ describe("demands tab", () => {
     const panel = await openDemands();
     expect(panel).toHaveTextContent("Demand letters need the project’s details first: GSTIN, Account number");
     expect(within(panel).getByRole("button", { name: "Submit for approval" })).toBeDisabled();
-    expect(within(panel).getByRole("link", { name: "Letter" })).toHaveAttribute("href", "/demand-letter/4/7");
+    expect(within(panel).getByRole("button", { name: "Letter" })).toBeInTheDocument();
   });
 
   it("approve, then issue with how it was sent", async () => {
@@ -187,5 +187,38 @@ describe("demand timeline and follow-up mails", () => {
     renderApp("/post-sales/4?tab=demands");
     await screen.findByLabelText("Demand timeline");
     expect(screen.queryByRole("button", { name: "Send follow-up mail" })).not.toBeInTheDocument();
+  });
+
+  it("Letter opens the demand letter in the company format: review in Word, PDF, fill again", async () => {
+    const v = (version: number, source: string) => ({ id: version, version, source, created_at: "2026-12-07T06:00:00Z", by: "Supriya Mustare", sent_at: null, sent_to: null, sent_by: null,
+      url: `/api/post-sales/cases/4/demands/7/doc/${version}/download`, pdf_url: `/api/post-sales/cases/4/demands/7/doc/${version}/pdf`, pdf_error: null });
+    const st = (versions: unknown[]) => ({ demand_no: "DMD-00007", status: "approved", template_available: true, editor_problem: null, can_edit: true, versions });
+    const { post } = mockApi(makeUser("crm_manager"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": ready, "/post-sales/cases/4/demands/7/doc": st([v(1, "template")]) },
+      post: { "/post-sales/cases/4/demands/7/doc/create": st([v(2, "template"), v(1, "template")]) } });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderApp("/post-sales/4");
+    const panel = await openDemands();
+    await userEvent.click(within(panel).getByRole("button", { name: "Letter" }));
+    const d = await screen.findByRole("dialog", { name: "Demand letter: DMD-00007" });
+    expect(await within(d).findByRole("link", { name: "Review in Word editor" })).toHaveAttribute("href", "/demand-editor/4/7");
+    expect(within(d).getByRole("link", { name: "View PDF" })).toHaveAttribute("href", "/api/post-sales/cases/4/demands/7/doc/1/pdf");
+    expect(within(d).getByRole("link", { name: "Download Word" })).toHaveAttribute("href", "/api/post-sales/cases/4/demands/7/doc/1/download");
+    await userEvent.click(within(d).getByRole("button", { name: "Fill the format again" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/demands/7/doc/create", { replace: true }));
+    expect(await within(d).findByText("Version 2")).toBeInTheDocument();
+  });
+
+  it("the demand letter's Word editor has Save but no Send (it goes out with the demand)", async () => {
+    const DocEditor = vi.fn(() => ({ destroyEditor: vi.fn() }));
+    (window as unknown as { DocsAPI: unknown }).DocsAPI = { DocEditor };
+    mockApi(makeUser("crm_manager"), { get: {
+      "/post-sales/cases/4/demands/7/doc": { demand_no: "DMD-00007", status: "approved", template_available: true, editor_problem: null, can_edit: true, versions: [] },
+      "/post-sales/cases/4/demands/7/doc/editor": { config: { document: { key: "d1" }, editorConfig: {}, token: "t" }, api_js: "x", version: 1 } } });
+    renderApp("/demand-editor/4/7");
+    await waitFor(() => expect(DocEditor).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send to customer" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to the case" })).toHaveAttribute("href", "/post-sales/4?tab=demands");
+    delete (window as unknown as { DocsAPI?: unknown }).DocsAPI;
   });
 });

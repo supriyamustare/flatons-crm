@@ -179,20 +179,20 @@ async def send(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
     plan = await _plan(db, project, m)
     today = dapi.today()
-    sent = 0
+    sent = done = 0
+    failed: list[dict] = []
     for r in plan:
         if not r["stages"] or r["held"]:
             continue
         case, ledger = r["case"], r["ledger"]
-        last = len(r["stages"]) - 1
         found, _ = await svc.certificates(db, project.id, ledger, [st["seq"] for st in r["stages"]])
-        attachment = svc.certificate_attachment(found)
         items = {i.seq: i for i in ledger.schedule}
         for st in r["stages"]:
             if items[st["seq"]].demanded_on is None:  # booked after the milestone was verified
                 items[st["seq"]].demanded_on = today
         await db.flush()
-        for n, st in enumerate(r["stages"]):
+        ready = []
+        for st in r["stages"]:
             d = st["demand"] or await svc.new_demand(
                 db, case, ledger, st["seq"], user, today, milestone_id=m.id if m else None
             )
@@ -207,17 +207,36 @@ async def send(
                 d.submitted_by_id = d.submitted_by_id or user.id
                 d.submitted_at = d.submitted_at or datetime.now(UTC)
                 await dapi.do_approve(db, case, d, user, request)
+            ready.append(d)
+        if not ready:
+            continue
+        # the emailed one (the latest stage, with the letter) first: if its letter can't be made,
+        # nothing goes to this customer and they're listed
+        try:
             await dapi.do_issue(
                 db,
                 case,
-                d,
+                ready[-1],
                 user,
                 IssueMethod.email,
                 request,
-                send_email=(n == last),
-                attachment=attachment,
+                send_email=True,
+                certificates=found,
             )
-            sent += 1
+        except HTTPException as exc:
+            failed.append(
+                {
+                    "case_id": r["case_id"],
+                    "customer": r["customer"],
+                    "unit": r["unit"],
+                    "reason": exc.detail,
+                }
+            )
+            continue
+        for d in ready[:-1]:
+            await dapi.do_issue(db, case, d, user, IssueMethod.email, request, send_email=False)
+        sent += len(ready)
+        done += 1
     view = _view(plan)
     log_audit(
         db,
@@ -234,8 +253,9 @@ async def send(
         request=request,
     )
     await db.commit()
-    return {
-        **view,
-        "sent": sent,
-        "message": f"Sent {sent} demand{'s' if sent != 1 else ''} to {view['customers']} customer{'s' if view['customers'] != 1 else ''}",
-    }
+    msg = (
+        f"Sent {sent} demand{'s' if sent != 1 else ''} to {done} customer{'s' if done != 1 else ''}"
+    )
+    if failed:
+        msg += f"; {len(failed)} not sent (see the list)"
+    return {**view, "sent": sent, "failed": failed, "message": msg}

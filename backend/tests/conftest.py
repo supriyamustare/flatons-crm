@@ -159,3 +159,31 @@ def _architect_certificates(request, monkeypatch):
         return [], []
 
     monkeypatch.setattr(demands, "certificates", none_needed)
+
+
+def blank_pdf(pages: int = 1) -> bytes:
+    import io
+
+    from pypdf import PdfWriter
+
+    w = PdfWriter()
+    for _ in range(pages):
+        w.add_blank_page(width=200, height=200)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
+
+@pytest.fixture(autouse=True)
+def _demand_letter_pdf(request, monkeypatch):
+    """The demand letter's PDF is made by the Word editor (ONLYOFFICE), which tests don't have:
+    a one-page PDF stands in. Tests marked `real_demand_pdf` keep the real conversion path."""
+    if request.node.get_closest_marker("real_demand_pdf"):
+        return
+    from app.api import demand_doc
+    from app.services import demand_doc as dsvc
+
+    async def fake(doc):
+        doc.pdf_path, doc.pdf_error = dsvc.store(blank_pdf(), "pdf"), None
+
+    monkeypatch.setattr(demand_doc, "make_pdf", fake)

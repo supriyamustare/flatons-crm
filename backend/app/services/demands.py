@@ -302,3 +302,31 @@ def certificate_attachment(found: list[ProjectMilestone]) -> tuple[str, str] | N
     name = f"{uuid.uuid4().hex}.pdf"
     (folder / name).write_bytes(out.getvalue())
     return f"{BUNDLE_FOLDER}/{name}", "Architect certificates.pdf"
+
+
+def demand_attachment(
+    code: str, letter_pdf, found: list[ProjectMilestone]
+) -> tuple[str, str] | None:
+    """The one PDF the demand email carries: the letter, then the architect's certificate(s)."""
+    if letter_pdf is None:
+        return certificate_attachment(found)
+    import io
+    import uuid
+    from pathlib import Path
+
+    from pypdf import PdfWriter
+
+    from app.core.config import get_settings
+    from app.services import receipts as files
+
+    w = PdfWriter()
+    w.append(str(letter_pdf))
+    for m in found:
+        w.append(str(files.receipt_file(m.architect_cert_path, CERT_FOLDER)))
+    out = io.BytesIO()
+    w.write(out)
+    folder = Path(get_settings().file_storage_path) / BUNDLE_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{uuid.uuid4().hex}.pdf"
+    (folder / name).write_bytes(out.getvalue())
+    return f"{BUNDLE_FOLDER}/{name}", f"Demand {code}.pdf"

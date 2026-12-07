@@ -24,7 +24,7 @@ interface DocState { can_edit: boolean; versions: { version: number; pdf_url: st
 /** A Word document in the ONLYOFFICE editor: Save (a new version with its PDF), then Send the PDF to the customer.
  * Used for the agreement and for payment receipts. */
 export function WordEditorScreen({ title, apiBase, editorKey, backTo, useDoc, act, sendWhat }: {
-  title: string; apiBase: string; editorKey: unknown[]; backTo: string; sendWhat: string;
+  title: string; apiBase: string; editorKey: unknown[]; backTo: string; sendWhat?: string;
   useDoc: (refetchInterval: number | false) => UseQueryResult<DocState>;
   act: UseMutationResult<DocState, Error, { path: string; body?: unknown }>;
 }) {
@@ -65,9 +65,9 @@ export function WordEditorScreen({ title, apiBase, editorKey, backTo, useDoc, ac
           <Button loading={act.isPending && !waiting} disabled={!!waiting || !cfg.data} onClick={() => act.mutate({ path: "/save" }, {
             onSuccess: (d) => { if (d.message?.startsWith("No changes")) { toast(d.message); setSaved(true); } else setWaiting(latest); } })}><Save className="size-4" aria-hidden />Save</Button>
           {top?.pdf_url && <a href={top.pdf_url} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm ring-1 ring-line hover:bg-forest-50">View PDF</a>}
-          <Button variant="secondary" disabled={!savedThisSession || !!waiting || !pdfReady} title={!savedThisSession ? "Save first" : !pdfReady ? "The PDF isn’t ready" : undefined} onClick={() => {
+          {sendWhat && <Button variant="secondary" disabled={!savedThisSession || !!waiting || !pdfReady} title={!savedThisSession ? "Save first" : !pdfReady ? "The PDF isn’t ready" : undefined} onClick={() => {
             if (window.confirm(`Email version ${latest} of the ${sendWhat} to the customer as a PDF?`)) act.mutate({ path: "/send" }, { onSuccess: (d) => toast(d.message ?? "Sent") });
-          }}><Mail className="size-4" aria-hidden />Send to customer</Button>
+          }}><Mail className="size-4" aria-hidden />Send to customer</Button>}
         </span>}
       </header>
       {(cfg.isError || loadErr || act.isError) && <div className="p-3"><Alert>{loadErr ?? errorMessage(cfg.error ?? act.error)}</Alert></div>}
