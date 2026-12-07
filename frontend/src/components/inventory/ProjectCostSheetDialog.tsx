@@ -10,7 +10,7 @@ interface Template {
   developer_name: string | null; site_address: string | null; rera_number: string | null; signatory: string | null;
   gst_pct: number; stamp_duty_pct: number; registration_pct: number; registration_cap: number; legal_charges: number; furnishing_per_sqft: number;
   stages: { name: string; pct: number }[]; notes: string[]; demand_due_days: number;
-  interest_base_pct?: number; interest_margin_pct?: number; gst_interest_pct?: number;
+  interest_base_pct?: number; interest_margin_pct?: number; gst_interest_pct?: number; interest_gst_pct?: number;
   agreement_min_paid_pct: number; agreement_requires_kyc: boolean; agreement_clauses: string[];
   possession_trigger?: string | null; possession_documents?: string[]; readiness_items?: string[];
 }
@@ -56,6 +56,7 @@ export function ProjectCostSheetDialog({ projectId, onClose }: { projectId: numb
           <TextInput label="Base rate (%)" type="number" step="0.01" value={t.interest_base_pct ?? 8.95} onChange={n("interest_base_pct")} hint="e.g. SBI MCLR" />
           <TextInput label="Plus margin (%)" type="number" step="0.01" value={t.interest_margin_pct ?? 2} onChange={n("interest_margin_pct")} />
           <TextInput label="On late GST (%)" type="number" step="0.01" value={t.gst_interest_pct ?? 18} onChange={n("gst_interest_pct")} />
+          <TextInput label="GST on the interest (%)" type="number" step="0.01" value={t.interest_gst_pct ?? 18} onChange={n("interest_gst_pct")} />
         </fieldset>
         <fieldset>
           <legend className="mb-1 text-sm font-semibold">Payment stages <span className={total === 100 ? "text-forest-800" : "text-danger"}>(total {total}%)</span></legend>

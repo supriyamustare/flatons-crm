@@ -38,7 +38,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["certificates: keep the architect-certificate rule for sending demands (switched off elsewhere)"]
+markers = ["certificates: keep the architect-certificate rule for sending demands (switched off elsewhere)", "real_demand_pdf: keep the real demand-letter PDF path"]
 
 [tool.ruff]
 line-length = 100
@@ -62,6 +62,11 @@ select = ["E", "F", "I", "B", "UP"]
 "app/api/receipt_doc.py" = ["E501"]
 "app/api/demand_bulk.py" = ["E501"]
 "app/services/demand_interest.py" = ["E501"]
+"app/services/demand_doc.py" = ["E501"]
+"app/api/demand_doc.py" = ["E501"]
+"app/models/demand_doc.py" = ["E501"]
+"alembic/versions/20261207_c175a732a508_demand_letter_documents.py" = ["E501"]
+"tests/test_demand_doc.py" = ["E501"]
 "tests/test_demand_interest.py" = ["E501"]
 "tests/test_architect_certificate.py" = ["E501"]
 "tests/test_demand_bulk.py" = ["E501"]

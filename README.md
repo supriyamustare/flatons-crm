@@ -95,6 +95,27 @@ Filter by project or **agreement year** (or "No agreement yet"), or search by na
 Visible to admin, management, CRM manager, post-sales executive, finance, finance approver and auditor.
 API: `GET /api/collections`, `GET /api/collections/export`. No database change.
 
+## Demand letter in the company format (Demand & Tax Invoice)
+
+Every demand gets a Word letter in the company's format (`backend/app/demand_templates/default.docx`, made from the
+supplied Demand_Format.docx). It is **made automatically when the demand is approved**, and **made again as of the
+day it is sent** (so dates, payments and interest are current) unless staff edited it in the Word editor, in which
+case the edited version goes out. It shows:
+- customer and co-applicants, address, phone, invoice number (DMD-…) and date; unit, tower and project;
+- the payment period (15 days by default) and the due date;
+- **(A) principal**: everything demanded up to and including this stage, less what has been received towards it;
+- **(B) taxes**: CGST and SGST (half the project's GST rate each) on the same stages, less GST received;
+- **(C) interest** on late payment (the formula sheet: own contribution at base rate + margin, GST at 18%, per day
+  late) plus GST on that interest (18%, set in Cost sheet settings);
+- GSTIN, TDS note, favouring name and the payment accounts (all three rows use the project's collection account
+  from Legal & bank details), the developer's name in the logo box and the site address in the footer.
+The demand email carries **one PDF**: the letter, then the architect's certificate(s). A demand is not sent if the
+letter's PDF can't be made (the message says so; "Make PDF" retries). In the one-click send, such a customer is
+skipped and listed, and nothing is sent to them.
+Demands tab → **Letter** opens it: Review in Word editor, View PDF, Download Word, Fill the format again.
+A project can have its own format: put `<project-slug>.docx` in `FILE_STORAGE_PATH/demand_templates/`.
+Migration `c175a732a508` (demand_docs table).
+
 ## Interest on late payment and the architect's certificate (demands)
 
 **Interest** (the company's formula sheet) is worked out on every demand letter for earlier stages that are past

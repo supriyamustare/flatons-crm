@@ -24,6 +24,7 @@ DEFAULT_TEMPLATE: dict[str, Any] = {
     "interest_base_pct": 8.95,  # interest on delayed own contribution: base rate (e.g. SBI MCLR) ...
     "interest_margin_pct": 2.0,  # ... plus this margin, a year
     "gst_interest_pct": 18.0,  # interest on delayed GST, a year
+    "interest_gst_pct": 18.0,  # GST charged on the interest itself
     "developer_name": "",
     "site_address": "",
     "rera_number": "",

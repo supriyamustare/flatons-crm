@@ -1,0 +1,225 @@
+"""The demand letter in the company's format (Demand & Tax Invoice): made for every demand when it's approved, made
+again (as of the day) when it's sent unless staff edited it, and emailed as a PDF with the architect's certificate."""
+
+import io
+import zipfile
+from datetime import timedelta
+
+import pytest
+from pypdf import PdfReader
+from sqlalchemy import select
+
+from app.api import demand_doc as api
+from app.models import Role
+from app.models.comms import CommMessage, CommTemplate
+from app.models.demand import Demand, DemandStatus
+from app.models.demand_doc import DemandDoc
+from app.models.ledger import Ledger
+from app.services import comms
+from app.services import demand_doc as svc
+from tests import test_ledger
+from tests.test_demands import BANK, LEGAL, approved_ledger, project_id, register_agreement, report
+from tests.test_ledger import TODAY
+
+case = test_ledger.case
+
+
+def text_of(path) -> str:
+    z = zipfile.ZipFile(io.BytesIO(path.read_bytes()))
+    return "".join(
+        z.read(n).decode("utf8")
+        for n in z.namelist()
+        if n.startswith("word/") and n.endswith(".xml")
+    )
+
+
+async def approved(login_as, db, case_id, name="Plinth"):
+    """Ledger approved, project details in, agreement registered, `name` verified; its demand approved."""
+    e = comms.EVENTS["demand_issued"]
+    db.add(
+        CommTemplate(
+            event="demand_issued",
+            channel="email",
+            version=1,
+            subject=e["subject"],
+            body=e["email"],
+            status="approved",
+        )
+    )
+    await db.commit()
+    fin, chk = await approved_ledger(login_as, case_id)
+    pid = await project_id(db, case_id)
+    admin, _ = await login_as(Role.admin)
+    await admin.put(f"/api/projects/{pid}/legal", json=LEGAL)
+    await admin.put(f"/api/projects/{pid}/bank", json=BANK)
+    pm, _ = await login_as(Role.project_manager)
+    crm, _ = await login_as(Role.crm_manager)
+    await register_agreement(db, case_id)
+    m = (await report(pm, pid, name=name)).json()
+    await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
+    url = f"/api/post-sales/cases/{case_id}/demands"
+    d = next(x for x in (await fin.get(url)).json()["demands"] if x["stage_name"] == name)
+    await fin.post(f"{url}/{d['id']}/submit")
+    await chk.post(f"{url}/{d['id']}/approve")
+    return pid, crm, url, d["id"]
+
+
+async def test_every_approved_demand_gets_the_letter_in_the_company_format(login_as, db, case):
+    pid, crm, url, did = await approved(login_as, db, case)
+    s = (await crm.get(f"{url}/{did}/doc")).json()
+    assert s["demand_no"] == f"DMD-{did:05d}" and [v["source"] for v in s["versions"]] == [
+        "template"
+    ]
+    assert s["versions"][0]["pdf_url"]
+    doc = await db.scalar(select(DemandDoc).where(DemandDoc.demand_id == did))
+    xml = text_of(svc.path_of(doc.file_path))
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    upto = [i for i in ledger.schedule if i.name in ("Booking", "Registration", "Plinth")]
+    for want in (
+        f"DMD-{did:05d}",
+        "Anita Desai",
+        "Habitat",
+        LEGAL["developer_legal_name"],
+        LEGAL["gstin"],
+        BANK["account_number"],
+        BANK["ifsc"],
+        "Escrow",
+        svc.money(sum(i.amount for i in upto if i.name != "Registration" or i.demanded_on)),
+    ):
+        assert want in xml, want
+    assert "{{" not in xml and "{%" not in xml and "Company Logo" not in xml
+    assert xml.count("______") == 1  # only the address, which this test customer has not given
+
+
+def test_principal_and_gst_follow_the_ledger():
+    """(A) and (B): stages demanded so far, less payments, which clear a stage's principal first, then GST."""
+    from types import SimpleNamespace as S
+
+    stages = [
+        S(seq=1, amount=1000, gst=50, demanded_on=TODAY, due_date=TODAY, trigger_type=None),
+        S(seq=2, amount=2000, gst=100, demanded_on=TODAY, due_date=TODAY, trigger_type=None),
+        S(seq=3, amount=3000, gst=150, demanded_on=None, due_date=None, trigger_type=None),
+    ]
+    ledger = S(schedule=stages)
+    import app.services.demand_doc as m
+
+    orig_pos, orig_due = m.payments.position, m.ledger_svc.is_due
+    m.payments.position = lambda led, rec: {"paid_by_stage": {1: 1030, 2: 500}}
+    m.ledger_svc.is_due = lambda i, d: i.demanded_on is not None
+    try:
+        f = svc.figures(ledger, [], 2, TODAY)
+    finally:
+        m.payments.position, m.ledger_svc.is_due = orig_pos, orig_due
+    assert (
+        f["due"] == 3000 and f["received"] == 1500 and f["A"] == 1500
+    )  # stage 3 isn't demanded yet
+    assert f["cgst"] + f["sgst"] == 150 and f["gst_received"] == 30 and f["B"] == 120
+
+
+async def test_sending_attaches_the_letter_made_as_of_that_day(login_as, db, case):
+    pid, crm, url, did = await approved(login_as, db, case)
+    assert (await crm.post(f"{url}/{did}/issue", json={"method": "email"})).status_code == 200
+    vs = (await crm.get(f"{url}/{did}/doc")).json()["versions"]
+    assert [v["version"] for v in vs] == [2, 1]  # made again when sent
+    m = await db.scalar(
+        select(CommMessage).where(
+            CommMessage.event == "demand_issued", CommMessage.channel == "email"
+        )
+    )
+    assert m.attachment_name == f"Demand DMD-{did:05d}.pdf"
+    assert (
+        len(PdfReader(io.BytesIO(comms.attachment_file(m.attachment_path).read_bytes())).pages) == 1
+    )
+    d = await db.get(Demand, did)
+    xml = text_of(
+        svc.path_of(
+            (
+                await db.scalar(
+                    select(DemandDoc).where(DemandDoc.demand_id == did, DemandDoc.version == 2)
+                )
+            ).file_path
+        )
+    )
+    assert d.due_date.strftime("%d-%m-%Y") in xml  # the real due date, 15 days from sending
+
+
+async def test_a_letter_edited_by_staff_is_the_one_sent(login_as, db, case):
+    pid, crm, url, did = await approved(login_as, db, case)
+    d = await db.get(Demand, did)
+    edited = await api._new_version(db, d, b"PK edited letter", "edited", None)
+    await db.commit()
+    assert (await crm.post(f"{url}/{did}/issue", json={"method": "email"})).status_code == 200
+    vs = (await crm.get(f"{url}/{did}/doc")).json()["versions"]
+    assert [v["version"] for v in vs] == [edited.version, 1] and vs[0]["source"] == "edited"
+
+
+@pytest.mark.real_demand_pdf
+async def test_no_pdf_no_sending(login_as, db, case, monkeypatch):
+    async def broken(doc):
+        doc.pdf_error = "The PDF couldn't be made (RuntimeError: editor down)"
+
+    monkeypatch.setattr(api, "make_pdf", broken)
+    pid, crm, url, did = await approved(login_as, db, case)
+    r = await crm.post(f"{url}/{did}/issue", json={"method": "email"})
+    assert r.status_code == 422 and "letter's PDF isn't ready" in r.text and "editor down" in r.text
+    assert (await db.get(Demand, did)).status == DemandStatus.approved
+    assert await db.scalar(select(CommMessage).where(CommMessage.event == "demand_issued")) is None
+
+
+@pytest.mark.real_demand_pdf
+async def test_one_click_skips_a_customer_whose_letter_failed(login_as, db, case, monkeypatch):
+    from tests.conftest import blank_pdf
+    from tests.test_demand_bulk import second_customer
+
+    bad_case = {"id": None}
+
+    async def make(doc):
+        if doc.case_id == bad_case["id"]:
+            doc.pdf_error = "editor down"
+        else:
+            doc.pdf_path, doc.pdf_error = svc.store(blank_pdf(), "pdf"), None
+
+    monkeypatch.setattr(api, "make_pdf", make)
+    pid, crm, url, did = await approved(login_as, db, case)
+    other = await second_customer(db, login_as, case)
+    await register_agreement(db, other)
+    bad_case["id"] = other
+    r = (await crm.post(f"/api/projects/{pid}/demands/send", json={})).json()
+    assert r["sent"] == 1 and [f["case_id"] for f in r["failed"]] == [other]
+    assert "1 not sent" in r["message"]
+    assert all(
+        x.status != DemandStatus.issued
+        for x in await db.scalars(select(Demand).where(Demand.case_id == other))
+    )
+
+
+async def test_who_can_prepare_it(login_as, db, case):
+    pid, crm, url, did = await approved(login_as, db, case)
+    aud, _ = await login_as(Role.auditor)
+    s = (await aud.get(f"{url}/{did}/doc")).json()
+    assert s["can_edit"] is False and s["versions"]
+    assert (await aud.post(f"{url}/{did}/doc/create", json={"replace": True})).status_code == 403
+    site, _ = await login_as(Role.site)
+    assert (await site.get(f"{url}/{did}/doc")).status_code == 403
+    assert (await crm.post(f"{url}/{did}/doc/create", json={})).status_code == 409
+    s = (await crm.post(f"{url}/{did}/doc/create", json={"replace": True})).json()
+    assert [v["version"] for v in s["versions"]] == [2, 1]
+
+
+async def test_interest_shows_in_the_letter(login_as, db, case):
+    pid, crm, url, did = await approved(login_as, db, case, name="1st Slab")
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    plinth = next(i for i in ledger.schedule if i.name == "Plinth")
+    plinth.demanded_on, plinth.due_date = TODAY - timedelta(days=30), TODAY - timedelta(days=15)
+    await db.commit()
+    s = (await crm.post(f"{url}/{did}/doc/create", json={"replace": True})).json()
+    doc = await db.get(DemandDoc, s["versions"][0]["id"])
+    xml = text_of(svc.path_of(doc.file_path))
+    from app.services.demand_interest import simple
+
+    own = simple(plinth.amount, 10.95, 15)
+    assert (
+        svc.money(own) in xml
+        and "8.95% + 2% = 10.95% a year" in xml
+        and "GST on interest @18%" in xml
+    )

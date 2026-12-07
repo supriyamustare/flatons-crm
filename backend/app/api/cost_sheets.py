@@ -59,6 +59,7 @@ class TemplateIn(BaseModel):
     )
     interest_margin_pct: Annotated[float, Field(ge=0, le=20)] = 2.0  # ... plus this margin
     gst_interest_pct: Annotated[float, Field(ge=0, le=50)] = 18.0  # delayed GST
+    interest_gst_pct: Annotated[float, Field(ge=0, le=50)] = 18.0  # GST on the interest
     agreement_min_paid_pct: Annotated[float, Field(ge=0, le=100)] = (
         10  # received before the agreement can start
     )
