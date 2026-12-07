@@ -132,7 +132,7 @@ async def context(db, case: PostSalesCase, r: Receipt, receipt_no: str) -> dict:
             r.bank_name,
             "Home loan disbursement"
             if r.source == "loan"
-            else "GST payment"
+            else "GST"
             if r.source == "gst"
             else None,
             r.payer_name,

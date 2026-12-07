@@ -58,11 +58,11 @@ describe("receipts tab", () => {
       post: { "/post-sales/cases/4/receipts": data } });
     renderApp("/post-sales/4");
     const panel = await openReceipts();
-    expect(within(within(panel).getByRole("row", { name: /RCT-00009/ })).getByText(/GST payment/)).toBeInTheDocument();
+    expect(within(within(panel).getByRole("row", { name: /RCT-00009/ })).getByText(/^GST/)).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Record receipt" }));
     const d = await screen.findByRole("dialog", { name: "Record receipt" });
     const paidFrom = within(d).getByLabelText("Paid from");
-    expect(within(paidFrom).getAllByRole("option").map((o) => o.textContent)).toEqual(["Customer’s own funds", "Loan disbursement", "GST payment"]);
+    expect(within(paidFrom).getAllByRole("option").map((o) => o.textContent)).toEqual(["Customer’s own funds", "Loan disbursement", "GST"]);
     await userEvent.type(within(d).getByLabelText("Amount (₹)"), "3225");
     await userEvent.selectOptions(within(d).getByLabelText("Mode"), "neft");
     await userEvent.type(within(d).getByLabelText("UTR / transaction reference"), "GST-UTR-1");
