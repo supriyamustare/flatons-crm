@@ -224,3 +224,49 @@ async def test_introduction_when_a_crm_is_assigned(login_as, db, case):
     # clearing a mobile
     r = await admin.patch(f"/api/users/{priya['id']}", json={"mobile": None})
     assert r.status_code == 200 and r.json()["mobile"] is None
+
+
+async def test_introduction_follows_the_welcome(login_as, db):
+    for ev in ("booking_welcome", "crm_introduction"):
+        await approved(
+            login_as, event=ev, subject=comms.EVENTS[ev]["subject"], body=comms.EVENTS[ev]["email"]
+        )
+    admin, _ = await login_as(Role.admin)
+    sonal = (
+        await admin.post(
+            "/api/users",
+            json={
+                "email": "sonal@flatons.in",
+                "full_name": "Sonal Rathore",
+                "role": "crm_manager",
+                "password": "Str0ng-Passw0rd!",
+                "mobile": "9876543210",
+            },
+        )
+    ).json()
+    _, case_id = await book(db, login_as, signer=sonal["id"])
+    [w] = await messages(db, case_id, "booking_welcome")
+    [i] = await messages(db, case_id, "crm_introduction")
+    assert i.id > w.id and i.send_after > w.send_after and i.status == "queued"
+    assert "My name is Sonal Rathore" in i.body and "Mobile: +919876543210" in i.body
+    # assigning her later doesn't repeat it; a different CRM still introduces themselves
+    crm, _ = await login_as(Role.crm_manager)
+    await crm.post(f"/api/post-sales/cases/{case_id}/assign", json={"owner_id": sonal["id"]})
+    assert len(await messages(db, case_id, "crm_introduction")) == 1
+    _, exu = await login_as(Role.postsales_exec)
+    await crm.post(f"/api/post-sales/cases/{case_id}/assign", json={"owner_id": exu.id})
+    assert len(await messages(db, case_id, "crm_introduction")) == 2
+
+
+async def test_no_welcome_no_introduction_at_booking(login_as, db):
+    await approved(
+        login_as,
+        event="crm_introduction",
+        subject=comms.EVENTS["crm_introduction"]["subject"],
+        body=comms.EVENTS["crm_introduction"]["email"],
+    )
+    _, case_id = await book(db, login_as)
+    assert (
+        await messages(db, case_id, "booking_welcome") == []
+        and await messages(db, case_id, "crm_introduction") == []
+    )

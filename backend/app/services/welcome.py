@@ -2,12 +2,13 @@
 
 - Welcome & confirmation of booking details: queued as soon as a flat is booked, filled from the booking, the unit,
   its cost sheet and the project's welcome-email settings, and signed by the project's CRM manager.
-- Introduction from the customer's CRM: queued whenever a CRM (post-sales executive or CRM manager) is assigned to
-  the customer, signed by that person. Reassigning to someone else sends their introduction too.
+- Introduction from the customer's CRM: queued right after the welcome email, signed by the same CRM manager; and
+  again whenever a different CRM (post-sales executive or CRM manager) is assigned to the customer, signed by them.
 
 Both go through comms.emit, so they are only sent once their templates are approved under Communications."""
 
 import logging
+from datetime import timedelta
 
 from sqlalchemy import select
 
@@ -109,12 +110,25 @@ async def send_welcome(db, case: PostSalesCase) -> None:
         log.exception("Welcome email for case %s could not be prepared", case.id)
         return
     ctx.pop("crm_email", None)
-    await comms.emit(db, "booking_welcome", case, ctx, case.id)
+    sent = [
+        m
+        for m in await comms.emit(db, "booking_welcome", case, ctx, case.id)
+        if m.status != "skipped"
+    ]
+    if not sent:
+        return
+    # Right after the welcome: the introduction, from the CRM manager who signed it
+    signer = await welcome_signer(db, case.booking.project)
+    if signer is None:
+        return
+    after = max(m.send_after for m in sent) + timedelta(minutes=2)
+    for m in await send_introduction(db, case, signer):
+        m.send_after = max(m.send_after, after)
 
 
-async def send_introduction(db, case: PostSalesCase, crm: User) -> None:
+async def send_introduction(db, case: PostSalesCase, crm: User) -> list:
     """Queue the CRM's introduction; once per CRM per customer."""
-    await comms.emit(
+    return await comms.emit(
         db,
         "crm_introduction",
         case,
