@@ -31,6 +31,42 @@ import { CommunicationsTab } from "./CommunicationsTab";
 type Tab = "handover" | "customer" | "kyc" | "ledger" | "receipts" | "demands" | "followups" | "documents" | "agreement" | "ocr" | "loan" | "appointments" | "service" | "possession" | "aftersales" | "cancellation" | "communications" | "history";
 const ALL_TABS: Tab[] = ["handover", "customer", "kyc", "ledger", "receipts", "demands", "followups", "documents", "agreement", "ocr", "loan", "appointments", "service", "possession", "aftersales", "cancellation", "communications", "history"];
 const MONEY_TABS: Tab[] = ["ledger", "receipts", "demands", "followups", "loan"];
+/** The case's sections, grouped so they all fit on screen without sideways scrolling. */
+const TAB_GROUPS: { label: string; tabs: [Tab, string][] }[] = [
+  { label: "Customer", tabs: [["handover", "Handover"], ["customer", "Customer"], ["kyc", "KYC"], ["agreement", "Agreement"], ["documents", "Documents"]] },
+  { label: "Payments", tabs: [["ledger", "Ledger"], ["receipts", "Receipts"], ["demands", "Demands"], ["followups", "Follow-ups"], ["loan", "Loan"], ["ocr", "OCR"]] },
+  { label: "After booking", tabs: [["appointments", "Appointments"], ["service", "Service"], ["possession", "Possession"], ["aftersales", "After-sales"], ["cancellation", "Cancellation"]] },
+  { label: "Records", tabs: [["communications", "Communications"], ["history", "History"]] },
+];
+
+function CaseTabs({ tab, setTab, allowed }: { tab: Tab; setTab: (t: Tab) => void; allowed: (t: Tab) => boolean }) {
+  const groups = TAB_GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter(([k]) => allowed(k)) })).filter((g) => g.tabs.length > 0);
+  return (
+    <div className="mb-4">
+      {/* Phones: one dropdown */}
+      <div className="sm:hidden">
+        <label htmlFor="case-section" className="mb-1 block text-xs font-medium text-muted">Section</label>
+        <select id="case-section" value={tab} onChange={(e) => setTab(e.target.value as Tab)} className="min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm">
+          {groups.map((g) => <optgroup key={g.label} label={g.label}>{g.tabs.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>)}
+        </select>
+      </div>
+      {/* Larger screens: every section visible, grouped */}
+      <div role="tablist" aria-label="Case" className="hidden gap-2 rounded-xl bg-white p-2 ring-1 ring-line sm:grid sm:grid-cols-2 xl:grid-cols-4">
+        {groups.map((g) => (
+          <div key={g.label} className="rounded-lg bg-paper/60 p-1.5">
+            <p className="px-1.5 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">{g.label}</p>
+            <div className="flex flex-wrap gap-1">
+              {g.tabs.map(([k, l]) => (
+                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                  className={cx("min-h-9 rounded-lg px-2.5 text-sm whitespace-nowrap", tab === k ? "bg-forest-900 text-white" : "bg-white ring-1 ring-line hover:bg-forest-50")}>{l}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 const ENTITY: OwnershipType[] = ["company", "partnership", "huf", "trust", "other"];
 const HISTORY: Record<string, string> = {
   created: "Case created from the booking", accepted: "Handover accepted", returned_to_sales: "Returned to sales", resent_by_sales: "Resent by sales",
@@ -368,13 +404,7 @@ export function CasePage() {
         {["admin", "crm_manager", "manager"].includes(me.role) && <Link to={`/bookings/${c.booking_id}`} className="text-forest-800 underline">{c.booking_code}</Link>}
         {c.kyc_total > 0 && <span className="text-muted">KYC {c.kyc_done}/{c.kyc_total} verified</span>}
       </div>
-      <div role="tablist" aria-label="Case" className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-white p-1 ring-1 ring-line">
-        {([["handover", "Handover"], ["customer", "Customer"], ["kyc", "KYC"], ["ledger", "Ledger"], ["receipts", "Receipts"], ["demands", "Demands"], ["followups", "Follow-ups"], ["documents", "Documents"], ["agreement", "Agreement"], ["ocr", "OCR"], ["loan", "Loan"], ["appointments", "Appointments"], ["service", "Service"], ["possession", "Possession"], ["aftersales", "After-sales"], ["cancellation", "Cancellation"], ["communications", "Communications"], ["history", "History"]] as const)
-          .filter(([k]) => allowedTab(k)).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={cx("min-h-11 flex-1 rounded-lg px-3 text-sm whitespace-nowrap", tab === k ? "bg-forest-900 text-white" : "hover:bg-forest-50")}>{l}</button>
-        ))}
-      </div>
+      <CaseTabs tab={tab} setTab={setTab} allowed={allowedTab} />
       {tab === "handover" && <><Handover c={c} act={act} /><ParkingInfo caseId={c.id} /><CustomerBankDocuments caseId={c.id} /></>}
       {tab === "customer" && <Customer key={c.profile?.legal_name ?? ""} c={c} act={act} />}
       {tab === "kyc" && <Kyc c={c} act={act} />}

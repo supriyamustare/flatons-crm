@@ -85,6 +85,10 @@ npm run typecheck
 npm test
 ```
 
+## Customer page sections
+
+The customer page's sections are grouped so they all fit on screen without sideways scrolling: **Customer** (Handover, Customer, KYC, Agreement, Documents), **Payments** (Ledger, Receipts, Demands, Follow-ups, Loan, OCR), **After booking** (Appointments, Service, Possession, After-sales, Cancellation) and **Records** (Communications, History). On phones they are one "Section" dropdown. People see only the sections their role allows.
+
 ## Customer onboarding link (Stage 2)
 
 When a case is accepted and the customer portal is switched on, the customer is emailed a private onboarding link, valid for 14 days. Staff can also click **Send onboarding link** (or **Send a new link**) on the **KYC** tab. The panel there shows how far the customer has got: link opened, email verified, details confirmed, submitted. A new link stops the old one working.
