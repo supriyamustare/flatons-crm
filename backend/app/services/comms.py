@@ -72,6 +72,14 @@ EVENTS: dict[str, dict] = {
         "subject": "Welcome & Introduction – Your Dedicated CRM Manager",
         "email": "Date: {date}\n\nDear {customer},\n\nGreetings from {company}!\n\nIt gives me great pleasure to welcome you and introduce myself as your dedicated Customer Relationship Manager (CRM) for {project}.\n\nMy name is {crm_name}, and I will be your primary point of contact for all client-related communication and coordination throughout the project. I will be responsible for ensuring seamless communication, addressing your queries and concerns, facilitating timely updates, and providing you with a smooth and positive client experience.\n\nI strongly believe that effective communication, transparency and prompt resolution of concerns are essential to building a strong and lasting relationship. I assure you of my commitment to providing the necessary support and assistance and ensuring that your association with us is pleasant and hassle-free.\n\nShould you have any queries, require assistance or wish to share any feedback, please feel free to contact me directly. I will be happy to assist you.\n\nI look forward to establishing a long-term association with you and making your experience with us a rewarding one.\n\nWarm Regards,\n{crm_name}\n{crm_designation}\n{project}\nMobile: {crm_mobile}\nEmail: {crm_email}\n{company}",
     },
+    "onboarding_link": {
+        "label": "Onboarding link (verify, review details, upload KYC)",
+        "fields": ["onboarding_link", "valid_until"],
+        "channels": ["email"],
+        "transactional": True,  # onboarding is where consent is collected
+        "subject": "{project} unit {unit}: complete your onboarding",
+        "email": "Dear {customer},\n\nThank you for booking unit {unit} at {project}. Please complete your onboarding using your private link:\n\n{onboarding_link}\n\nYou will be asked for a one-time code sent to this email address. You can then check the details we have, upload your KYC documents (PAN, identity and address proof, photograph) and give your consents. The link is valid until {valid_until}; please don't share it.\n\nRef {case_code}.\n{company}",
+    },
     "kyc_clarification": {
         "label": "KYC clarification required",
         "fields": ["document", "reason"],

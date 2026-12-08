@@ -273,9 +273,12 @@ async def accept(case_id: int, request: Request, user: Editor, db: DbSession) ->
         actor=user,
         request=request,
     )
+    from app.api.onboarding import create_invite
     from app.services import comms
 
-    await comms.emit(db, "onboarding_pending", case, {}, case.id)
+    invite, _ = await create_invite(db, case, user)  # the onboarding link, when the portal is on
+    if invite is None:
+        await comms.emit(db, "onboarding_pending", case, {}, case.id)
     await db.commit()
     return await _detail(db, case, user)
 
@@ -482,19 +485,20 @@ async def save_profile(
 # ---------------------------------------------------------------- KYC
 
 
-@router.post("/cases/{case_id}/kyc", response_model=CaseDetail, status_code=status.HTTP_201_CREATED)
-async def upload_kyc(
-    case_id: int,
-    request: Request,
-    user: Editor,
+async def store_kyc(
     db: DbSession,
-    doc_type: Annotated[KycDocType, Form()],
-    file: Annotated[UploadFile, File()],
-    co_applicant_id: Annotated[int | None, Form()] = None,
-    expiry_date: Annotated[date | None, Form()] = None,
-) -> CaseDetail:
-    case = await _case(db, case_id)
-    _editable(case)
+    case: PostSalesCase,
+    *,
+    doc_type: KycDocType,
+    file: UploadFile,
+    co_applicant_id: int | None,
+    expiry_date: date | None,
+    actor: User | None,
+    auto_review: bool = True,
+) -> KycDocument:
+    """Checks and stores a KYC document (staff, or the customer through the onboarding link when actor is None).
+    The previous document of the same type for the same person is superseded; once every requirement has a
+    document, the case goes for review. Not committed."""
     if (
         co_applicant_id
         and (await db.get(CoApplicant, co_applicant_id) or CoApplicant(case_id=-1)).case_id
@@ -531,7 +535,7 @@ async def upload_kyc(
         file_type=mime,
         sha256=digest,
         expiry_date=expiry_date,
-        uploaded_by_id=user.id,
+        uploaded_by_id=actor.id if actor else None,
     )
     db.add(doc)
     await db.flush()
@@ -551,20 +555,56 @@ async def upload_kyc(
         db,
         case,
         "kyc_uploaded",
-        user,
-        {"doc_type": doc_type.value, "document_id": doc.id, "co_applicant_id": co_applicant_id},
+        actor,
+        {
+            "doc_type": doc_type.value,
+            "document_id": doc.id,
+            "co_applicant_id": co_applicant_id,
+            **({"by_customer": True} if actor is None else {}),
+        },
     )
     # Once every requirement has a document, it goes for review
     profile, co, docs = await _parts(db, case)
     reqs = svc.requirements(profile, co, docs)
-    if case.onboarding_status in (
-        OnboardingStatus.documents_pending,
-        OnboardingStatus.clarification_required,
-    ) and all(r["status"] in ("pending", "verified") for r in reqs):
+    if (
+        auto_review
+        and case.onboarding_status
+        in (
+            OnboardingStatus.otp_verification,
+            OnboardingStatus.documents_pending,
+            OnboardingStatus.clarification_required,
+        )
+        and all(r["status"] in ("pending", "verified") for r in reqs)
+    ):
         case.onboarding_status = OnboardingStatus.under_review
         svc.event(
             db, case, "onboarding_under_review", None, {"reason": "All required documents uploaded"}
         )
+    return doc
+
+
+@router.post("/cases/{case_id}/kyc", response_model=CaseDetail, status_code=status.HTTP_201_CREATED)
+async def upload_kyc(
+    case_id: int,
+    request: Request,
+    user: Editor,
+    db: DbSession,
+    doc_type: Annotated[KycDocType, Form()],
+    file: Annotated[UploadFile, File()],
+    co_applicant_id: Annotated[int | None, Form()] = None,
+    expiry_date: Annotated[date | None, Form()] = None,
+) -> CaseDetail:
+    case = await _case(db, case_id)
+    _editable(case)
+    doc = await store_kyc(
+        db,
+        case,
+        doc_type=doc_type,
+        file=file,
+        co_applicant_id=co_applicant_id,
+        expiry_date=expiry_date,
+        actor=user,
+    )
     log_audit(
         db,
         action="kyc.upload",
@@ -703,7 +743,11 @@ async def onboarding(
     reqs = svc.requirements(profile, co, docs)
     s = case.onboarding_status
     if body.action == "submit_for_review":
-        if s not in (OnboardingStatus.documents_pending, OnboardingStatus.clarification_required):
+        if s not in (
+            OnboardingStatus.otp_verification,
+            OnboardingStatus.documents_pending,
+            OnboardingStatus.clarification_required,
+        ):
             raise _http("Only pending or clarification cases can be submitted for review")
         missing = [
             f"{r['applicant']}: {r['label']}"

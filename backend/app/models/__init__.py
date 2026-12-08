@@ -56,6 +56,7 @@ from app.models.milestone import (
 )
 from app.models.mis import MisSnapshot
 from app.models.notification import Notification
+from app.models.onboarding import OnboardingCode, OnboardingInvite
 from app.models.payment import Allocation, FundSource, Receipt, ReceiptMode, ReceiptStatus
 from app.models.pipeline import DEFAULT_PROBABILITIES, PipelineStage
 from app.models.portal import CustomerAccount, PortalCode, PortalSession
@@ -106,6 +107,8 @@ __all__ = [
     "BankStatement",
     "BankTransaction",
     "TdsCredit",
+    "OnboardingCode",
+    "OnboardingInvite",
     "Adjustment",
     "AdjustmentKind",
     "AdjustmentStatus",

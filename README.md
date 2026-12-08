@@ -85,6 +85,24 @@ npm run typecheck
 npm test
 ```
 
+## Customer onboarding link (Stage 2)
+
+When a case is accepted and the customer portal is switched on, the customer is emailed a private onboarding link, valid for 14 days. Staff can also click **Send onboarding link** (or **Send a new link**) on the **KYC** tab. The panel there shows how far the customer has got: link opened, email verified, details confirmed, submitted. A new link stops the old one working.
+
+The customer opens the link and:
+1. **Verifies** their email with a 6-digit code: 10 minutes, 5 tries, 5 codes per 15 minutes. The mobile is verified too once an SMS provider is set up. A short session cookie then keeps them in, for that case only.
+2. **Reviews their details.** Empty ones (PAN, date of birth, addresses, ownership share) can be filled in. Anything already on file is changed only through **Request a correction**, which becomes a ticket for the team and is never overwritten. They tick that the details are correct.
+3. **Adds joint purchasers** with their shares. They can remove only those they added themselves.
+4. **Uploads each KYC document** required for each person. It uses the same checks as staff uploads; replacing a document keeps the old one in history.
+5. **Sets preferences** (language, needs, contact channels, nominee) and **consents** (data processing is required; portal and electronic communication are optional).
+6. **Submits for review.** It's refused, with a list, until details are confirmed, data consent is given and every document is uploaded.
+
+Statuses follow the spec: Not started → OTP verification (link sent) → Documents pending (verified) → Under review (submitted) → Clarification required → Approved. Staff review, clarification and approval work as before. On clarification, the customer can use the same link again while it's valid.
+
+The email is the **Onboarding link** template under Communications. It starts as a draft, so approve it first. It's a service email, so it goes before consent is recorded. Without the portal switched on, the old "onboarding pending" email is sent instead.
+
+Deploying adds migration `9e3c5a7b1d82`.
+
 ## Welcome and CRM introduction emails
 
 Both use the company's formats (Mail_formats.docx). They start as **draft** templates under **Communications** and are sent only after someone approves them there. The wording can be edited there.

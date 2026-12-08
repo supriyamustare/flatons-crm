@@ -25,6 +25,7 @@ import { ServiceTab } from "./ServiceTab";
 import { PossessionTab } from "./PossessionTab";
 import { CancellationTab } from "./CancellationTab";
 import { AfterSalesTab } from "./AfterSalesTab";
+import { OnboardingLinkPanel } from "./OnboardingLinkPanel";
 import { CommunicationsTab } from "./CommunicationsTab";
 
 type Tab = "handover" | "customer" | "kyc" | "ledger" | "receipts" | "demands" | "followups" | "documents" | "agreement" | "ocr" | "loan" | "appointments" | "service" | "possession" | "aftersales" | "cancellation" | "communications" | "history";
@@ -227,6 +228,7 @@ function Kyc({ c, act }: { c: CaseDetail; act: ReturnType<typeof useCaseAction> 
   const groups = Array.from(new Set(c.requirements.map((r) => r.applicant)));
   return (
     <section role="tabpanel" aria-label="KYC" className="space-y-4">
+      <OnboardingLinkPanel caseId={c.id} />
       {c.onboarding_status === "clarification_required" && <Alert>Clarification required: {c.clarification_reason}</Alert>}
       {act.isError && <Alert>{errorMessage(act.error)}</Alert>}
       {groups.map((who) => (
@@ -257,7 +259,7 @@ function Kyc({ c, act }: { c: CaseDetail; act: ReturnType<typeof useCaseAction> 
       ))}
       {c.can_edit && (
         <div className="flex flex-wrap gap-2">
-          {(c.onboarding_status === "documents_pending" || c.onboarding_status === "clarification_required") &&
+          {(c.onboarding_status === "otp_verification" || c.onboarding_status === "documents_pending" || c.onboarding_status === "clarification_required") &&
             <Button variant="secondary" loading={act.isPending} onClick={() => act.mutate({ path: `/post-sales/cases/${c.id}/onboarding`, body: { action: "submit_for_review" } })}>Submit for review</Button>}
           {c.onboarding_status === "under_review" && <>
             <Button loading={act.isPending} onClick={() => act.mutate({ path: `/post-sales/cases/${c.id}/onboarding`, body: { action: "approve" } })}>Approve onboarding</Button>

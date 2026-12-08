@@ -6,6 +6,7 @@ import { Alert, Badge, Button, TextArea, TextInput, SelectInput, cx } from "../c
 import { papi, inr, fdate, msg, useCaseData, Card, Loading } from "./shared";
 import type { Any } from "./shared";
 import { Documents, Loan, Possession, Requests, Warranties } from "./PortalMore";
+import { Onboarding } from "./Onboarding";
 export { papi } from "./shared";
 
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: (n, e: Any) => e?.response?.status !== 401 && e?.response?.status !== 404 && n < 2, staleTime: 30_000 } } });
@@ -225,6 +226,7 @@ export function PortalApp() {
       <BrowserRouter>
         <Routes>
           <Route path="/portal/sign-in" element={<SignIn />} />
+          <Route path="/portal/onboarding/:token" element={<Onboarding />} />
           <Route path="/portal" element={<Shell><div /></Shell>} />
           {MENU.map(([path]) => <Route key={path} path={`/portal/:caseId${path ? `/${path}` : ""}`}
             element={<Shell>{{ "": <Home />, payments: <Payments />, documents: <Documents />, agreement: <Agreement />, property: <Property />, updates: <Updates />,
