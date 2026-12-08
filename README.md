@@ -85,6 +85,27 @@ npm run typecheck
 npm test
 ```
 
+## Customer portal, part 2
+
+New portal sections:
+- **My Loan:** lender, sanction, technical and legal check status, disbursements (requested, expected, received) and the documents the bank asked for. No account or application numbers, and no UTRs.
+- **My Requests:**
+  - The customer raises a request in any service category; profile corrections still go through My Profile.
+  - They follow it with a timeline of public messages only, never internal notes.
+  - They can reply. A reply to "waiting for your reply" restarts the clock.
+  - They confirm a proposed resolution with an optional 1–5 rating, or say it isn't resolved, with a reason.
+- **Possession:**
+  - Readiness status, what's still in progress, what the customer needs to do, and key dates.
+  - Inspection and handover appointments, plus **Request an inspection slot**.
+  - Snags: once one is closed, the customer accepts the fix or disputes it with a note, and after-sales is told.
+- **Warranties & Defects:** warranty coverage with real dates, the customer's defect complaints with their status, and **Report a defect**, which goes straight to after-sales.
+- **My Documents:**
+  - Search by title, demand or receipt number, type and date.
+  - Select several documents and download them as a zip, up to 30. Each document is checked on the server like a single download.
+  - **Request a document** if something is missing.
+
+Every route checks that the case belongs to the signed-in customer; another customer's case is "not found".
+
 ## Credit notes, debit notes and waivers (maker-checker)
 
 Ledger tab › **Credit notes, debit notes and waivers**. Finance or admin proposes; a finance approver approves. The approver must be someone other than the proposer, so an admin can't approve their own. Adjustments can be made only on an approved ledger; while the ledger is a draft, finance edits it directly.
