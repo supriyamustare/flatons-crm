@@ -105,6 +105,7 @@ async def to_out(db: AsyncSession, b: Booking, with_history: bool = False) -> Bo
         commission_expected=b.commission_expected,
         commission_received=b.commission_received,
         notes=b.notes,
+        commitments=b.commitments,
         sales_exec=UserBrief.model_validate(b.sales_exec) if b.sales_exec else None,
         recorded_by=UserBrief.model_validate(b.recorded_by) if b.recorded_by else None,
         customer=customer_of(b),
@@ -264,7 +265,12 @@ async def create(
     )
     from app.services.postsales import create_for_booking
 
-    await create_for_booking(db, booking, actor)
+    case = await create_for_booking(db, booking, actor)
+    from app.services.welcome import send_welcome
+
+    await db.refresh(booking, ["lead", "unit", "project"])
+    case.booking = booking
+    await send_welcome(db, case)
     managers = await db.scalars(
         select(User.id).where(
             User.is_active.is_(True), User.role.in_(list(MANAGERS)), User.id != actor.id

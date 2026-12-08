@@ -40,6 +40,7 @@ function RoleSelect({ value, onChange, disabled }: { value: Role; onChange: (r: 
 export function AddUserModal({ onClose }: { onClose: () => void }) {
   const create = useCreateUser();
   const [fullName, setFullName] = useState("");
+  const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("executive");
   const [password, setPassword] = useState(generatePassword);
@@ -48,7 +49,7 @@ export function AddUserModal({ onClose }: { onClose: () => void }) {
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     create.mutate(
-      { full_name: fullName.trim(), email: email.trim(), role, password },
+      { full_name: fullName.trim(), email: email.trim(), role, password, mobile: mobile.trim() || null },
       { onSuccess: setCreated },
     );
   }
@@ -92,6 +93,8 @@ export function AddUserModal({ onClose }: { onClose: () => void }) {
           onChange={(e) => setEmail(e.target.value)}
           required
         />
+        <TextInput label="Mobile (optional)" type="tel" inputMode="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} maxLength={20}
+          hint="Shown to customers in emails this person signs, such as the CRM introduction" />
         <RoleSelect value={role} onChange={setRole} />
         <div className="flex items-end gap-2">
           <div className="flex-1">
@@ -129,12 +132,14 @@ export function EditUserModal({ user, isSelf, onClose }: { user: User; isSelf: b
   const update = useUpdateUser();
   const deactivate = useDeactivateUser();
   const [fullName, setFullName] = useState(user.full_name);
+  const [mobile, setMobile] = useState(user.mobile ?? "");
   const [role, setRole] = useState<Role>(user.role);
   const [newPassword, setNewPassword] = useState("");
   const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
 
   const changes: UserChanges = {};
   if (fullName.trim() !== user.full_name) changes.full_name = fullName.trim();
+  if (mobile.trim() !== (user.mobile ?? "")) changes.mobile = mobile.trim() || null;
   if (role !== user.role) changes.role = role;
   if (newPassword) changes.password = newPassword;
   const hasChanges = Object.keys(changes).length > 0;
@@ -152,6 +157,8 @@ export function EditUserModal({ user, isSelf, onClose }: { user: User; isSelf: b
         {error && <Alert>{errorMessage(error)}</Alert>}
         <p className="break-all text-sm text-muted">{user.email}</p>
         <TextInput label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+        <TextInput label="Mobile" type="tel" inputMode="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} maxLength={20}
+          hint="Shown to customers in emails this person signs" />
         <RoleSelect value={role} onChange={setRole} disabled={isSelf} />
         {isSelf && <p className="-mt-2 text-xs text-muted">You can’t change your own role.</p>}
         <TextInput

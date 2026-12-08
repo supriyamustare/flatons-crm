@@ -5,12 +5,14 @@ import type { Role, User } from "../lib/types";
 export interface NewUser {
   email: string;
   full_name: string;
+  mobile?: string | null;
   role: Role;
   password: string;
 }
 
 export interface UserChanges {
   full_name?: string;
+  mobile?: string | null;
   role?: Role;
   is_active?: boolean;
   password?: string;

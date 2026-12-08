@@ -4,7 +4,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.models.user import Role
-from app.schemas.common import Email, NewPassword, PlainText
+from app.schemas.common import Email, Mobile, NewPassword, PlainText
 
 FullName = Annotated[PlainText, StringConstraints(max_length=150)]
 
@@ -15,6 +15,7 @@ class UserOut(BaseModel):
     id: int
     email: str
     full_name: str
+    mobile: str | None = None
     role: Role
     is_active: bool
     last_login_at: datetime | None
@@ -26,6 +27,7 @@ class UserCreate(BaseModel):
 
     email: Email
     full_name: FullName
+    mobile: Mobile | None = None
     role: Role
     password: NewPassword
 
@@ -36,6 +38,7 @@ class UserUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     full_name: FullName | None = None
+    mobile: Mobile | None = None
     role: Role | None = None
     is_active: bool | None = None
     password: NewPassword | None = None

@@ -34,7 +34,7 @@ function useBookingMutation<V>(fn: (v: V) => Promise<Booking>) {
 
 export interface NewBooking {
   lead_id: number; unit_id: number; booking_date: string; agreed_price: number; booking_amount: number;
-  payment_mode?: PaymentMode; payment_reference?: string; channel_partner?: string; notes?: string; sales_exec_id?: number;
+  payment_mode?: PaymentMode; payment_reference?: string; channel_partner?: string; notes?: string; commitments?: string; sales_exec_id?: number;
   customer?: Record<string, string | null>;
 }
 export const useCreateBooking = () => useBookingMutation(async (b: NewBooking) => (await api.post<Booking>("/bookings", b)).data);

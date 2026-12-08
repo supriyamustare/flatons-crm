@@ -117,7 +117,9 @@ describe("users page", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText("Full name"), "Ravi Kumar");
     await userEvent.type(within(dialog).getByLabelText("Email"), "ravi@flatons.com");
+    await userEvent.type(within(dialog).getByLabelText("Mobile (optional)"), "98765 43210");
     await userEvent.click(within(dialog).getByRole("button", { name: "Add user" }));
+    expect(api.post).toHaveBeenCalledWith("/users", expect.objectContaining({ full_name: "Ravi Kumar", mobile: "98765 43210" }));
 
     await waitFor(() =>
       expect(within(dialog).getByRole("alert")).toHaveTextContent("A user with this email already exists"),

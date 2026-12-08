@@ -109,6 +109,9 @@ class Booking(TimestampMixin, Base):
         BigInteger, nullable=False, default=0, server_default=text("0")
     )
     notes: Mapped[str | None] = mapped_column(Text)
+    commitments: Mapped[str | None] = mapped_column(
+        Text
+    )  # promised at booking; in the welcome email
     # Customer details for the agreement (snapshot; defaults from the lead)
     customer_name: Mapped[str | None] = mapped_column(String(150))
     applicant_name: Mapped[str | None] = mapped_column(

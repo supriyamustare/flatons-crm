@@ -70,6 +70,7 @@ class BookingCreate(BaseModel):
     payment_reference: Annotated[PlainText, StringConstraints(max_length=100)] | None = None
     channel_partner: Short | None = None
     notes: LongText | None = None
+    commitments: LongText | None = None  # promised at booking; shown in the welcome email
     sales_exec_id: int | None = (
         None  # managers/admins may credit someone else; default: the lead's owner
     )
@@ -97,6 +98,7 @@ class BookingUpdate(BaseModel):
     payment_reference: Annotated[PlainText, StringConstraints(max_length=100)] | None = None
     channel_partner: Short | None = None
     notes: LongText | None = None
+    commitments: LongText | None = None
     sales_exec_id: int | None = None
     commission_expected: Rupees | None = None
     commission_received: Rupees | None = None
@@ -155,6 +157,7 @@ class BookingOut(BaseModel):
     commission_pct: Decimal | None
     commission_expected: int | None
     commission_received: int
+    commitments: str | None = None
     notes: str | None
     sales_exec: UserBrief | None
     recorded_by: UserBrief | None
