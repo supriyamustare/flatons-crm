@@ -11,10 +11,10 @@ const slab = (amount: number, demanded: number, paid: number, due_date: string |
 const data = {
   as_of: "2026-12-03", slabs: ["Booking", "Plinth", "1st Slab", "Possession"],
   rows: [
-    { case_id: 1, case_code: "PSC-00001", customer: "Anita Desai", project: "Habitat", unit: "1114", booking_date: "2026-11-17", agreement_date: "2026-11-25", agreement_status: "registered",
+    { case_id: 1, case_code: "PSC-00001", customer: "Anita Desai", project: "Habitat", unit: "1114", booking_date: "2026-11-17", agreement_no: "HVL-12345-2026", agreement_date: "2026-11-25", agreement_status: "registered",
       total_payable: 3_600_000, has_ledger: true, demanded: 650_000, paid: 322_500, dues: 327_500, overdue: 325_000,
       stages: { Booking: slab(325_000, 325_000, 322_500, "2026-11-17"), Plinth: slab(325_000, 325_000, 0, "2026-11-20"), "1st Slab": slab(325_000, 0, 0) } },
-    { case_id: 2, case_code: "PSC-00002", customer: "Rohan Mehta", project: "Optima Heights", unit: "G1-101", booking_date: "2026-11-30", agreement_date: null, agreement_status: "not started",
+    { case_id: 2, case_code: "PSC-00002", customer: "Rohan Mehta", project: "Optima Heights", unit: "G1-101", booking_date: "2026-11-30", agreement_no: null, agreement_date: null, agreement_status: "not started",
       total_payable: 4_000_000, has_ledger: true, demanded: 600_000, paid: 600_000, dues: 0, overdue: 0, stages: { Booking: slab(600_000, 600_000, 600_000), Possession: slab(400_000, 0, 0) } },
   ],
   totals: { demanded: 1_250_000, paid: 922_500, dues: 327_500, overdue: 325_000 },
@@ -29,9 +29,14 @@ describe("Collections", () => {
     const anita = within(table).getByRole("row", { name: /Anita Desai/ });
     expect(anita).toHaveTextContent("Habitat · 1114"); expect(anita).toHaveTextContent("17 Nov 2026"); expect(anita).toHaveTextContent("25 Nov 2026");
     expect(anita).toHaveTextContent("₹ 3,25,000₹ 3,22,500");  // Booking: demanded, paid
+    const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
+    expect(heads.slice(2, 5)).toEqual(["Booking date", "Agreement no.", "Agreement date"]);
+    expect(anita).toHaveTextContent("17 Nov 2026HVL-12345-202625 Nov 2026");
     expect(within(anita).getByRole("link", { name: "Anita Desai" })).toHaveAttribute("href", "/post-sales/1?tab=ledger");
     expect(within(table).getByRole("row", { name: /Rohan Mehta/ })).toHaveTextContent("not started");
     expect(screen.getByLabelText("Totals")).toHaveTextContent("Customers2");
+    await userEvent.type(screen.getByLabelText("Search"), "hvl-12345");
+    expect(within(table).queryByRole("row", { name: /Rohan Mehta/ })).not.toBeInTheDocument();
   });
 
   it("filters by project and search", async () => {

@@ -46,7 +46,8 @@ async def rows(db, project_id: int | None, q: str | None) -> tuple[list[str], li
     for r in data:
         if (
             needle
-            and needle not in f"{r['customer']} {r['case_code']} {r['unit']} {r['project']}".lower()
+            and needle
+            not in f"{r['customer']} {r['case_code']} {r['unit']} {r['project']} {getattr(agreements.get(r['case_id']), 'registration_no', '') or ''}".lower()
         ):
             continue
         case = await db.get(PostSalesCase, r["case_id"])
@@ -72,6 +73,7 @@ async def rows(db, project_id: int | None, q: str | None) -> tuple[list[str], li
                 "project": r["project"],
                 "unit": r["unit"],
                 "booking_date": case.booking.booking_date,
+                "agreement_no": a.registration_no if a else None,
                 "agreement_date": (a.registered_on or a.executed_on) if a else None,
                 "agreement_status": (
                     "registered"
@@ -126,6 +128,7 @@ async def export(
             "Project",
             "Unit",
             "Booking date",
+            "Agreement no.",
             "Agreement date",
             "Agreement year",
             "Agreement status",
@@ -148,6 +151,7 @@ async def export(
                 r["project"],
                 r["unit"],
                 r["booking_date"] or "",
+                r["agreement_no"] or "",
                 r["agreement_date"] or "",
                 str(r["agreement_date"])[:4] if r["agreement_date"] else "",
                 r["agreement_status"],

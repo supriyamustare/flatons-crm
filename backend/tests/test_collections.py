@@ -52,6 +52,7 @@ async def test_agreement_date_search_filter_export_and_roles(login_as, db, case)
             case_id=case,
             executed_on=TODAY - timedelta(days=2),
             registered_on=TODAY - timedelta(days=1),
+            registration_no="HVL-12345-2026",
         )
     )
     await db.commit()
@@ -60,7 +61,9 @@ async def test_agreement_date_search_filter_export_and_roles(login_as, db, case)
     assert (
         row["agreement_date"] == (TODAY - timedelta(days=1)).isoformat()
         and row["agreement_status"] == "registered"
+        and row["agreement_no"] == "HVL-12345-2026"
     )
+    assert len((await crm.get("/api/collections?q=hvl-12345")).json()["rows"]) == 1
     assert len((await crm.get("/api/collections?q=nobody-by-this-name")).json()["rows"]) == 0
     assert len((await crm.get(f"/api/collections?q={row['case_code']}")).json()["rows"]) == 1
     assert len((await crm.get("/api/collections?project_id=99999")).json()["rows"]) == 0
@@ -68,12 +71,16 @@ async def test_agreement_date_search_filter_export_and_roles(login_as, db, case)
     lines = csv.text.strip().splitlines()
     assert (
         csv.status_code == 200
-        and lines[0].startswith("Case,Customer,Project,Unit,Booking date,Agreement date")
+        and lines[0].startswith(
+            "Case,Customer,Project,Unit,Booking date,Agreement no.,Agreement date"
+        )
         and "Plinth demanded,Plinth paid" in lines[0]
     )
     assert len(lines) == 2
     year = str((TODAY - timedelta(days=1)).year)
-    assert "Agreement year" in lines[0] and f",{year}," in lines[1]
+    assert (
+        "Agreement year" in lines[0] and f",{year}," in lines[1] and ",HVL-12345-2026," in lines[1]
+    )
     by_year = lambda y: crm.get(f"/api/collections/export?year={y}")  # noqa: E731
     assert len((await by_year(year)).text.strip().splitlines()) == 2
     assert len((await by_year(int(year) - 1)).text.strip().splitlines()) == 1  # header only

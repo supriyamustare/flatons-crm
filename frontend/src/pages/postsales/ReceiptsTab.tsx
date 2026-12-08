@@ -6,9 +6,11 @@ import { useToast } from "../../components/Toast";
 import { inr } from "../../hooks/useLedger";
 import { MODE_LABELS, statusLabel, useReceiptAction, useReceipts } from "../../hooks/useReceipts";
 import type { Match, Receipt, ReceiptMode, Receipts } from "../../hooks/useReceipts";
-import { errorMessage, formatDateTime } from "../../lib/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, errorMessage, formatDateTime } from "../../lib/api";
 import { ReceiptDocDialog } from "./ReceiptDocDialog";
 import { TdsPanel } from "./TdsPanel";
+import type { Tds } from "./TdsPanel";
 
 const num = (v: string) => Math.round(Number(v.replace(/[,₹\s]/g, "")) || 0);
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -41,8 +43,16 @@ function MatchRows({ d, rows, setRows }: { d: Receipts; rows: Row[]; setRows: (r
 }
 
 function RecordReceipt({ d, caseId, onClose }: { d: Receipts; caseId: number; onClose: () => void }) {
-  const act = useReceiptAction(caseId); const toast = useToast();
-  const [f, setF] = useState({ amount: "", received_on: today(), mode: "" as ReceiptMode | "", source: "own", reference: "", payer_name: "", bank_name: "", notes: "" });
+  const act = useReceiptAction(caseId); const toast = useToast(); const qc = useQueryClient();
+  const [f, setF] = useState({ amount: "", received_on: today(), mode: "" as ReceiptMode | "", source: "own", reference: "", payer_name: "", bank_name: "", notes: "", ack_no: "", buyer_pan: "", form16b_no: "" });
+  const isTds = f.source === "tds";
+  // TDS (s.194-IA) is saved as a TDS credit: the Form 26QB acknowledgement and buyer's PAN instead of a cheque/UTR
+  const tdsInfo = useQuery({ queryKey: ["tds", caseId], enabled: isTds, queryFn: async () => (await api.get<Tds>(`/post-sales/cases/${caseId}/tds`)).data });
+  const pans = tdsInfo.data?.buyer_pans ?? [];
+  const tds = useMutation({
+    mutationFn: async (body: object) => (await api.post<Tds>(`/post-sales/cases/${caseId}/tds`, body)).data,
+    onSuccess: (r) => { qc.setQueryData(["tds", caseId], r); for (const k of ["receipts", "ledger"]) void qc.invalidateQueries({ queryKey: [k, caseId] }); },
+  });
   const [manual, setManual] = useState(false);
   const [rows, setRows] = useState<Row[]>([{ target: "", amount: "" }]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -52,6 +62,11 @@ function RecordReceipt({ d, caseId, onClose }: { d: Receipts; caseId: number; on
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const v = (x: string) => x.trim() || null;
+    if (isTds) {
+      tds.mutate({ amount, deposited_on: f.received_on, ack_no: f.ack_no, buyer_pan: f.buyer_pan || pans[0]?.pan || "", form16b_no: v(f.form16b_no), ...(manual ? { matches: toMatches(rows) } : {}) },
+        { onSuccess: () => { toast(`TDS of ${inr(amount)} recorded; upload the Form 16B in the TDS section so it can be confirmed`); onClose(); } });
+      return;
+    }
     act.mutate({ body: { amount, received_on: f.received_on, mode: f.mode, source: f.source, reference: v(f.reference), payer_name: v(f.payer_name),
       bank_name: v(f.bank_name), notes: v(f.notes), ...(manual ? { matches: toMatches(rows) } : {}) } },
       { onSuccess: () => { toast(`Receipt of ${inr(amount)} recorded; waiting for confirmation`); onClose(); } });
@@ -60,23 +75,35 @@ function RecordReceipt({ d, caseId, onClose }: { d: Receipts; caseId: number; on
     <Modal title="Record receipt" onClose={onClose}>
       <form className="space-y-3" onSubmit={submit}>
         {act.isError && <Alert>{errorMessage(act.error)}</Alert>}
+        {tds.isError && <Alert>{errorMessage(tds.error)}</Alert>}
         <div className="grid grid-cols-2 gap-3">
-          <TextInput label="Amount (₹)" inputMode="numeric" value={f.amount} onChange={set("amount")} autoFocus />
-          <TextInput label="Received on" type="date" value={f.received_on} max={today()} onChange={set("received_on")} />
-          <SelectInput label="Mode" value={f.mode} onChange={set("mode")}>
+          <TextInput label={isTds ? "TDS amount (₹)" : "Amount (₹)"} inputMode="numeric" value={f.amount} onChange={set("amount")} autoFocus />
+          <TextInput label={isTds ? "Date deposited" : "Received on"} type="date" value={f.received_on} max={today()} onChange={set("received_on")} />
+          {!isTds && <SelectInput label="Mode" value={f.mode} onChange={set("mode")}>
             <option value="" disabled>Choose how it was paid</option>
             {(Object.keys(MODE_LABELS) as ReceiptMode[]).map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}
-          </SelectInput>
+          </SelectInput>}
           <SelectInput label="Paid from" value={f.source} onChange={set("source")}>
-            <option value="own">Customer’s own funds</option><option value="loan">Loan disbursement</option><option value="gst">GST</option>
+            <option value="own">Customer’s own funds</option><option value="loan">Loan disbursement</option><option value="gst">GST</option><option value="tds">TDS</option>
           </SelectInput>
+          {isTds && <>
+            <TextInput label="Form 26QB acknowledgement no." value={f.ack_no} onChange={set("ack_no")} maxLength={20} />
+            <div>
+              <TextInput label="Buyer’s PAN" value={f.buyer_pan || pans[0]?.pan || ""} onChange={set("buyer_pan")} maxLength={10} list="receipt-tds-pans" />
+              <datalist id="receipt-tds-pans">{pans.map((p) => <option key={p.pan} value={p.pan}>{p.name}</option>)}</datalist>
+            </div>
+            <TextInput label="Form 16B certificate no. (if you have it)" value={f.form16b_no} onChange={set("form16b_no")} maxLength={30} />
+          </>}
+          {!isTds && <>
           <TextInput label={f.mode === "cheque" || f.mode === "dd" ? "Cheque / DD number" : f.mode === "cash" ? "Reference (optional)" : f.mode ? "UTR / transaction reference" : "Reference"} value={f.reference} onChange={set("reference")} maxLength={60}
             hint={f.mode === "cash" ? "Optional for cash" : undefined} />
           <TextInput label="Bank" value={f.bank_name} onChange={set("bank_name")} maxLength={150} />
+          </>}
         </div>
+        {isTds && <p className="text-xs text-muted">TDS the buyer deposited with the government (section 194-IA). It’s saved as a TDS credit; upload the buyer’s Form 16B in the TDS section so a finance approver can confirm it.</p>}
         {cashTooMuch && <p role="alert" className="text-sm text-danger">Cash of ₹2,00,000 or more can’t be accepted (Income-tax Act, section 269ST).</p>}
         {looksCash && <p role="alert" className="text-sm text-danger">This looks like a cash payment; choose Cash as the mode.</p>}
-        <TextInput label="Paid by" value={f.payer_name} onChange={set("payer_name")} maxLength={150} />
+        {!isTds && <TextInput label="Paid by" value={f.payer_name} onChange={set("payer_name")} maxLength={150} />}
         <fieldset className="space-y-2 rounded-lg bg-paper p-3 text-sm">
           <legend className="font-semibold">Matching</legend>
           <label className="flex min-h-9 items-center gap-2"><input type="radio" name="match" checked={!manual} onChange={() => setManual(false)} className="accent-forest-900" />Oldest unpaid stages first</label>
@@ -86,7 +113,7 @@ function RecordReceipt({ d, caseId, onClose }: { d: Receipts; caseId: number; on
         </fieldset>
         <TextArea label="Notes (optional)" value={f.notes} onChange={set("notes")} rows={2} maxLength={500} />
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" loading={act.isPending} disabled={amount <= 0 || !f.mode || cashTooMuch || looksCash}>Record receipt</Button></div>
+          <Button type="submit" loading={act.isPending || tds.isPending} disabled={amount <= 0 || (isTds ? !f.ack_no.trim() || !(f.buyer_pan || pans[0]?.pan) : !f.mode || cashTooMuch || looksCash)}>{isTds ? "Record TDS" : "Record receipt"}</Button></div>
       </form>
     </Modal>
   );

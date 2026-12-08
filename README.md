@@ -123,6 +123,14 @@ Ledger tab › **Credit notes, debit notes and waivers**. Finance or admin propo
 - **Reports:** numbered CN-, DN- and WV-. They appear on the statement of account and in MIS › Finance › Adjustments.
 - **Deploying:** adds migration `8c4d2e6f1a37`; `deploy.sh` applies it.
 
+## Record receipt: Paid from TDS
+
+**Record receipt › Paid from** has **TDS** under GST. Choosing it asks for the Form 26QB acknowledgement number, the buyer's PAN (suggested from KYC) and the Form 16B number, which is optional. It is saved as a TDS credit, the same as **Record TDS** in the TDS section.
+
+## Centralize: agreement number
+
+Centralize has an **Agreement no.** column (the registration number) between *Booking date* and *Agreement date*. The search and the CSV export include it.
+
 ## Receipt letter columns
 
 "Paid from" decides the column on the receipt letter. A **GST** payment is shown entirely under *ST/GST*. **Own funds**, a **loan disbursement** or **TDS** is shown entirely under *Towards Consideration*. The amount is no longer split between the two.

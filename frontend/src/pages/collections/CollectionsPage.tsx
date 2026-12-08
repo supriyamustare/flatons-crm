@@ -8,7 +8,7 @@ import { api, errorMessage } from "../../lib/api";
 
 interface Slab { amount: number; demanded: number; paid: number; due: number; due_date: string | null }
 interface Row {
-  case_id: number; case_code: string; customer: string; project: string; unit: string; booking_date: string | null; agreement_date: string | null;
+  case_id: number; case_code: string; customer: string; project: string; unit: string; booking_date: string | null; agreement_no: string | null; agreement_date: string | null;
   agreement_status: string; total_payable: number | null; has_ledger: boolean; stages: Record<string, Slab>; demanded: number; paid: number; dues: number; overdue: number;
 }
 interface Data { as_of: string; slabs: string[]; rows: Row[]; totals: Record<string, number> }
@@ -24,7 +24,7 @@ export function CollectionsPage() {
   const projects = useMemo(() => [...new Set((q.data?.rows ?? []).map((r) => r.project))].sort(), [q.data]);
   const rows = useMemo(() => {
     const n = search.trim().toLowerCase();
-    return (q.data?.rows ?? []).filter((r) => (!project || r.project === project) && yearOk(r) && (!n || `${r.customer} ${r.case_code} ${r.unit}`.toLowerCase().includes(n)));
+    return (q.data?.rows ?? []).filter((r) => (!project || r.project === project) && yearOk(r) && (!n || `${r.customer} ${r.case_code} ${r.unit} ${r.agreement_no ?? ""}`.toLowerCase().includes(n)));
   }, [q.data, project, search, year]);
   // the slabs used by the customers shown, in schedule order
   const slabs = useMemo(() => (q.data?.slabs ?? []).filter((s) => rows.some((r) => r.stages[s])), [q.data, rows]);
@@ -42,7 +42,7 @@ export function CollectionsPage() {
         <div className="w-56"><SelectInput label="Project" value={project} onChange={(e) => setProject(e.target.value)}><option value="">All projects</option>{projects.map((p) => <option key={p} value={p}>{p}</option>)}</SelectInput></div>
         <div className="w-48"><SelectInput label="Agreement year" value={year} onChange={(e) => setYear(e.target.value)}><option value="">All years</option>
           {years.map((y) => <option key={y} value={y}>{y}</option>)}<option value="none">No agreement yet</option></SelectInput></div>
-        <div className="w-64"><TextInput label="Search" placeholder="Customer, case or unit" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+        <div className="w-64"><TextInput label="Search" placeholder="Customer, case, unit or agreement no." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
         {rows.length > 0 && !project && <a href={exportUrl} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm ring-1 ring-line hover:bg-forest-50"><Download className="size-4" aria-hidden />Export CSV</a>}
       </div>
       {q.isError && <ErrorState message={errorMessage(q.error, "Couldn’t load the collections.")} onRetry={() => void q.refetch()} />}
@@ -60,6 +60,7 @@ export function CollectionsPage() {
                 <th scope="col" rowSpan={2} className="sticky left-0 z-10 bg-paper px-3 py-2 text-left font-medium">Customer</th>
                 <th scope="col" rowSpan={2} className="px-3 py-2 text-left font-medium">Project · Unit</th>
                 <th scope="col" rowSpan={2} className="px-3 py-2 text-left font-medium">Booking date</th>
+                <th scope="col" rowSpan={2} className="px-3 py-2 text-left font-medium">Agreement no.</th>
                 <th scope="col" rowSpan={2} className="px-3 py-2 text-left font-medium">Agreement date</th>
                 {slabs.map((s) => <th key={s} scope="colgroup" colSpan={2} className="border-l border-line px-3 py-2 text-center font-medium text-ink">{s}</th>)}
                 <th scope="colgroup" colSpan={4} className="border-l border-line px-3 py-2 text-center font-medium text-ink">Total</th>
@@ -78,6 +79,7 @@ export function CollectionsPage() {
                   </th>
                   <td className="px-3 py-2 whitespace-nowrap">{r.project} · {r.unit}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{fdate(r.booking_date)}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{r.agreement_no ?? <span className="text-xs text-muted">—</span>}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{r.agreement_date ? fdate(r.agreement_date) : <span className="text-xs text-muted">{r.agreement_status}</span>}</td>
                   {slabs.map((s) => {
                     const v = r.stages[s];
@@ -93,7 +95,7 @@ export function CollectionsPage() {
                   <td className={cx(num, r.overdue > 0 && "font-semibold text-danger")}>{r.overdue ? inr(r.overdue) : "—"}</td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={8 + slabs.length * 2} className="px-3 py-8 text-center text-muted">No customers match.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={9 + slabs.length * 2} className="px-3 py-8 text-center text-muted">No customers match.</td></tr>}
             </tbody>
           </table>
         </div>

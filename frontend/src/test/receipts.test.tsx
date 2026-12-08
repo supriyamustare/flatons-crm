@@ -62,7 +62,7 @@ describe("receipts tab", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Record receipt" }));
     const d = await screen.findByRole("dialog", { name: "Record receipt" });
     const paidFrom = within(d).getByLabelText("Paid from");
-    expect(within(paidFrom).getAllByRole("option").map((o) => o.textContent)).toEqual(["Customer’s own funds", "Loan disbursement", "GST"]);
+    expect(within(paidFrom).getAllByRole("option").map((o) => o.textContent)).toEqual(["Customer’s own funds", "Loan disbursement", "GST", "TDS"]);
     await userEvent.type(within(d).getByLabelText("Amount (₹)"), "3225");
     await userEvent.selectOptions(within(d).getByLabelText("Mode"), "neft");
     await userEvent.type(within(d).getByLabelText("UTR / transaction reference"), "GST-UTR-1");
