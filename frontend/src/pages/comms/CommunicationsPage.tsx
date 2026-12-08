@@ -36,7 +36,8 @@ function TemplateDialog({ init, events, projects, onClose }: { init: Any; events
     <Modal title={init.id && init.status === "draft" ? "Edit draft" : "New version"} onClose={onClose}>
       <form className="space-y-3" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
         {save.isError && <Alert>{errorMessage(save.error)}</Alert>}
-        <p className="text-sm"><b>{ev.label}</b> · {f.channel}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm"><b>{ev.label}</b> · {f.channel}</p>
+          {ev.defaults?.[f.channel] && <Button type="button" variant="ghost" onClick={() => setF({ ...f, subject: ev.defaults[f.channel].subject ?? "", body: ev.defaults[f.channel].body })}>Use the original wording</Button>}</div>
         <div className="grid grid-cols-2 gap-3">
           <SelectInput label="Project" value={f.project_id} onChange={(e) => setF({ ...f, project_id: e.target.value })} disabled={!!(init.id && init.status === "draft")}><option value="">Every project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectInput>
           <TextInput label="Language" value={f.language} onChange={(e) => setF({ ...f, language: e.target.value })} />

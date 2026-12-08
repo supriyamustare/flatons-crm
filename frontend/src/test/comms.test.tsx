@@ -20,7 +20,11 @@ describe("communications", () => {
     renderApp("/communications");
     expect(await screen.findByText("No template: nothing is sent for this event.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "New email version" }));
-    expect(within(await screen.findByRole("dialog", { name: "New version" })).getByLabelText("Message")).toHaveValue("My retired wording");
+    const d = await screen.findByRole("dialog", { name: "New version" });
+    expect(within(d).getByLabelText("Message")).toHaveValue("My retired wording");
+    await userEvent.click(within(d).getByRole("button", { name: "Use the original wording" }));  // start again from scratch
+    expect(within(d).getByLabelText("Message")).toHaveValue("Starting wording for {customer}");
+    expect(within(d).getByLabelText("Subject")).toHaveValue("Starting subject");
   });
 
   it("an event that never had a template offers its starting wording", async () => {
