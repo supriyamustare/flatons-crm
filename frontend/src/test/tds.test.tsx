@@ -44,6 +44,27 @@ const tds: Tds = { ledger_exists: true, applicable: true, rate: 1, threshold: 5_
   awaiting: 0, shortfall: 32_250, certificates_missing: 0, entries: [], buyer_pans: [{ name: "Anita Desai", pan: "ABCDE1234F" }], can_record: true };
 
 describe("TDS on the receipts tab", () => {
+  it("TDS in Record receipt's Paid from asks for the Form 26QB details and saves a TDS credit", async () => {
+    const { post } = mockApi(makeUser("finance"), {
+      get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/receipts": { ...data, can_record: true }, "/post-sales/cases/4/tds": tds },
+      post: { "/post-sales/cases/4/tds": { ...tds, entries: [entry], awaiting: 32_250, shortfall: 0 } },
+    });
+    renderApp("/post-sales/4");
+    const panel = await openReceipts();
+    await userEvent.click(within(panel).getByRole("button", { name: "Record receipt" }));
+    const d = await screen.findByRole("dialog", { name: "Record receipt" });
+    await userEvent.selectOptions(within(d).getByLabelText("Paid from"), "tds");
+    expect(within(d).queryByLabelText("Mode")).not.toBeInTheDocument();
+    expect(within(d).queryByLabelText("Paid by")).not.toBeInTheDocument();
+    await userEvent.type(within(d).getByLabelText("TDS amount (₹)"), "32250");
+    await waitFor(() => expect(within(d).getByLabelText("Buyer’s PAN")).toHaveValue("ABCDE1234F"));
+    expect(within(d).getByRole("button", { name: "Record TDS" })).toBeDisabled();
+    await userEvent.type(within(d).getByLabelText("Form 26QB acknowledgement no."), "AB12345678");
+    await userEvent.click(within(d).getByRole("button", { name: "Record TDS" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/tds", expect.objectContaining({ amount: 32_250, ack_no: "AB12345678", buyer_pan: "ABCDE1234F", form16b_no: null })));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Record receipt" })).not.toBeInTheDocument());
+  });
+
   it("shows what's expected and records a Form 26QB deposit", async () => {
     const { post } = mockApi(makeUser("finance"), {
       get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/receipts": data, "/post-sales/cases/4/tds": tds },
