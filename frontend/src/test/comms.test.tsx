@@ -14,6 +14,25 @@ const tpl = (over: Record<string, unknown>) => ({ id: 7, event: "payment_receive
 const list = (templates: unknown[]) => ({ events, templates, channels: { email: "Email isn't set up yet (SMTP settings on the server)", sms: "SMS provider isn't chosen yet", whatsapp: "WhatsApp provider isn't chosen yet" }, projects: [{ id: 1, name: "Habitat" }] });
 
 describe("communications", () => {
+  it("with nothing in use, a new version starts from the retired one, else from the starting wording", async () => {
+    const withDefaults = { payment_received: { ...events.payment_received, defaults: { email: { subject: "Starting subject", body: "Starting wording for {customer}" } } } };
+    mockApi(makeUser("crm_manager"), { get: { "/comms/templates": { ...list([tpl({ status: "retired", body: "My retired wording", can_edit: false, can_approve: false })]), events: withDefaults } } });
+    renderApp("/communications");
+    expect(await screen.findByText("No template: nothing is sent for this event.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New email version" }));
+    expect(within(await screen.findByRole("dialog", { name: "New version" })).getByLabelText("Message")).toHaveValue("My retired wording");
+  });
+
+  it("an event that never had a template offers its starting wording", async () => {
+    const withDefaults = { payment_received: { ...events.payment_received, defaults: { email: { subject: "Starting subject", body: "Starting wording for {customer}" } } } };
+    mockApi(makeUser("crm_manager"), { get: { "/comms/templates": { ...list([]), events: withDefaults } } });
+    renderApp("/communications");
+    await userEvent.click(await screen.findByRole("button", { name: "New email version" }));
+    const d = await screen.findByRole("dialog", { name: "New version" });
+    expect(within(d).getByLabelText("Message")).toHaveValue("Starting wording for {customer}");
+    expect(within(d).getByLabelText("Subject")).toHaveValue("Starting subject");
+  });
+
   it("explains held channels; someone else approves a draft", async () => {
     const { post } = mockApi(makeUser("crm_manager"), { get: { "/comms/templates": list([tpl({})]) }, post: { "/comms/templates/7/approve": list([tpl({ status: "approved", can_approve: false, can_edit: false })]) } });
     renderApp("/communications");

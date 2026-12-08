@@ -83,7 +83,17 @@ async def templates(user: Viewer, db: DbSession) -> dict:
     users = await _users(db, {x for t in rows for x in (t.author_id, t.approved_by_id)})
     return {
         "events": {
-            k: {"label": v["label"], "fields": svc.BASE + v["fields"], "channels": v["channels"]}
+            k: {
+                "label": v["label"],
+                "fields": svc.BASE + v["fields"],
+                "channels": v["channels"],
+                # the starting wording, offered when there's no version to copy
+                "defaults": {
+                    ch: {"subject": v.get("subject") if ch == "email" else None, "body": v[ch]}
+                    for ch in v["channels"]
+                    if ch in v
+                },
+            }
             for k, v in svc.EVENTS.items()
         },
         "templates": [t_out(t, users, user) for t in rows],
