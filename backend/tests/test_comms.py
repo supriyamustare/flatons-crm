@@ -65,6 +65,10 @@ async def approved(
 
 async def test_template_rules_and_versions(login_as):
     crm, _ = await login_as(Role.crm_manager)
+    ev = (await crm.get("/api/comms/templates")).json()["events"]
+    assert ev["booking_welcome"]["defaults"]["email"]["subject"].startswith("Welcome to {project}")
+    assert "Dear {customer}" in ev["crm_introduction"]["defaults"]["email"]["body"]
+    assert set(ev["demand_issued"]["defaults"]) == {"email", "sms"}
     bad = {
         "event": "payment_received",
         "channel": "email",

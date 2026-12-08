@@ -17,6 +17,13 @@ export function ChannelBanner({ channels }: { channels: Record<string, string | 
   return <Alert>{off.map(([k, v]) => <span key={k} className="block">{k === "email" ? "Email" : k === "sms" ? "SMS" : "WhatsApp"}: {v}. Messages wait in the outbox (held) until it’s set up.</span>)}</Alert>;
 }
 
+/** What a new version starts from: the version in use, else the latest retired or draft one (so a retired
+ * template can be brought back), else the CRM's starting wording for the event. */
+function startFrom(templates: Any[], ev: string, ch: string): Any | undefined {
+  const mine = templates.filter((x) => x.event === ev && x.channel === ch && !x.project_id).sort((a, b) => b.version - a.version);
+  return mine.find((x) => x.status === "approved") ?? mine[0];
+}
+
 function TemplateDialog({ init, events, projects, onClose }: { init: Any; events: Any; projects: Any[]; onClose: () => void }) {
   const qc = useQueryClient(); const toast = useToast();
   const [f, setF] = useState({ event: init.event, channel: init.channel, project_id: init.project_id ? String(init.project_id) : "", subject: init.subject ?? "", body: init.body ?? "",
@@ -68,7 +75,7 @@ export function CommunicationsPage() {
         const rows = (t.data.templates as Any[]).filter((x) => x.event === ev && x.status !== "retired");
         return <li key={ev} className="rounded-xl bg-white p-4 text-sm ring-1 ring-line" aria-label={meta.label}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{meta.label}</h2>
-            <span className="flex gap-1.5">{(["email", "sms", "whatsapp"] as const).map((ch) => <Button key={ch} variant="ghost" onClick={() => setDlg({ event: ev, channel: ch, ...(rows.find((r) => r.channel === ch && r.status === "approved") ?? {}), id: undefined, status: undefined })}>New {ch} version</Button>)}</span></div>
+            <span className="flex gap-1.5">{(["email", "sms", "whatsapp"] as const).map((ch) => <Button key={ch} variant="ghost" onClick={() => setDlg({ event: ev, channel: ch, ...(startFrom(t.data.templates, ev, ch) ?? meta.defaults?.[ch] ?? {}), id: undefined, status: undefined })}>New {ch} version</Button>)}</span></div>
           {rows.length === 0 ? <p className="text-xs text-muted">No template: nothing is sent for this event.</p> : <ul className="space-y-2">{rows.map((x) => <li key={x.id} className="rounded-lg bg-paper p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs"><Badge tone={x.status === "approved" ? "neutral" : "gold"}>{x.status === "approved" ? "In use" : "Draft"}</Badge> {x.channel} · v{x.version}{x.project_id ? ` · project only` : ""}{x.mandatory ? " · mandatory" : ""}{x.delay_minutes ? ` · after ${x.delay_minutes} min` : ""} · {x.author}{x.approved_by ? `, approved by ${x.approved_by}` : ""}</p>
