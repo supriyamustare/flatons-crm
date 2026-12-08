@@ -1,23 +1,20 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import axios from "axios";
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Badge, Button, TextArea, TextInput, SelectInput, cx } from "../components/ui";
+import { papi, inr, fdate, msg, useCaseData, Card, Loading } from "./shared";
+import type { Any } from "./shared";
+import { Documents, Loan, Possession, Requests, Warranties } from "./PortalMore";
+export { papi } from "./shared";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-type Any = any;
-/** The portal's own client: only /api/portal, no staff sign-in logic. */
-export const papi = axios.create({ baseURL: "/api/portal", withCredentials: true });
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: (n, e: Any) => e?.response?.status !== 401 && e?.response?.status !== 404 && n < 2, staleTime: 30_000 } } });
-const inr = (n: number | null | undefined) => (n == null ? "—" : `₹ ${Math.round(n).toLocaleString("en-IN")}`);
-const fdate = (d?: string | null) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—");
-const msg = (e: Any, fallback = "Something went wrong. Please try again.") => e?.response?.data?.detail && typeof e.response.data.detail === "string" ? e.response.data.detail : fallback;
 const STATUS_TONE: Record<string, "neutral" | "gold" | "muted"> = { "Payment confirmed": "neutral", "No payment currently due": "neutral", "Upcoming payment": "muted",
   "Payment due": "gold", "Overdue payment": "gold", "Payment received - reconciliation pending": "muted", "Payment under clarification": "gold", "Refund under process": "muted", "Not yet demanded": "muted" };
 const human = (s: string) => s.replace(" - ", " — ");
-const MENU = [["", "Home"], ["payments", "My Payments"], ["documents", "My Documents"], ["agreement", "My Agreement"], ["property", "My Property"], ["updates", "Project Updates"],
-  ["notifications", "Notifications"], ["profile", "My Profile"], ["help", "Help Centre"], ["security", "Security"]] as const;
+const MENU = [["", "Home"], ["property", "My Property"], ["payments", "My Payments"], ["documents", "My Documents"], ["agreement", "My Agreement"], ["loan", "My Loan"],
+  ["updates", "Project Updates"], ["requests", "My Requests"], ["possession", "Possession"], ["warranties", "Warranties & Defects"], ["notifications", "Notifications"],
+  ["profile", "My Profile"], ["help", "Help Centre"], ["security", "Security"]] as const;
 
 function useMe() {
   return useQuery({ queryKey: ["portal-me"], queryFn: async () => (await papi.get<Any>("/me")).data });
@@ -86,16 +83,6 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function useCaseData(path: string) {
-  const { caseId } = useParams();
-  return useQuery({ queryKey: ["portal", caseId, path], enabled: !!caseId, queryFn: async () => (await papi.get<Any>(`/cases/${caseId}/${path}`)).data });
-}
-const Card = ({ title, children, className }: { title?: string; children: ReactNode; className?: string }) =>
-  <section aria-label={title} className={cx("rounded-2xl bg-white p-5 ring-1 ring-line", className)}>{title && <h2 className="mb-3 text-base font-semibold">{title}</h2>}{children}</section>;
-function Loading({ q }: { q: Any }) {
-  if (q.isError) return <Alert>{msg(q.error, "We couldn’t load this. Please try again.")}</Alert>;
-  return <div className="h-40 animate-pulse rounded-2xl bg-white" />;
-}
 
 function Home() {
   const q = useCaseData("dashboard"); const { caseId } = useParams();
@@ -118,7 +105,7 @@ function Home() {
     {d.pending_actions.length > 0 && <Card title="Needs your attention"><ul className="list-disc space-y-1 pl-5 text-sm">{d.pending_actions.map((a: string, i: number) => <li key={i}>{human(a)}</li>)}</ul></Card>}
     <div className="grid gap-4 sm:grid-cols-2">
       <Link to={`/portal/${caseId}/documents`} className="rounded-2xl bg-white p-5 ring-1 ring-line hover:ring-forest-700"><p className="font-semibold">My Documents</p><p className="text-sm text-muted">Agreements, demands, receipts</p></Link>
-      <Link to={`/portal/${caseId}/help`} className="rounded-2xl bg-white p-5 ring-1 ring-line hover:ring-forest-700"><p className="font-semibold">Help &amp; Requests</p><p className="text-sm text-muted">Contacts and how to reach us</p></Link>
+      <Link to={`/portal/${caseId}/requests`} className="rounded-2xl bg-white p-5 ring-1 ring-line hover:ring-forest-700"><p className="font-semibold">Help &amp; Requests</p><p className="text-sm text-muted">Contacts and how to reach us</p></Link>
     </div>
     <div className="grid gap-4 sm:grid-cols-2">
       <Card title="Agreement"><p className="text-sm">{d.agreement}</p></Card>
@@ -143,18 +130,8 @@ function Payments() {
       <p className="mt-2 text-xs text-muted">A payment is shown as overdue only after its due date has passed. Payments you’ve made show as “being confirmed” until our finance team matches them with the bank.</p></Card>
     <Card title="Receipts">{p.receipts.length === 0 ? <p className="text-sm text-muted">No payments yet.</p> : <ul className="divide-y divide-line text-sm">{p.receipts.map((r: Any) =>
       <li key={r.receipt_no} className="flex flex-wrap items-center justify-between gap-2 py-2"><span>{r.receipt_no} · {fdate(r.date)} · {r.mode.toUpperCase()}</span><span className="flex items-center gap-2 tabular-nums">{inr(r.amount)} <Badge tone={STATUS_TONE[r.status] ?? "muted"}>{human(r.status)}</Badge></span></li>)}</ul>}
-      <p className="mt-2 text-xs text-muted">For a statement of account, ask under <Link to={`/portal/${caseId}/help`} className="underline">Help Centre</Link>.</p></Card>
+      <p className="mt-2 text-xs text-muted">For a statement of account, <Link to={`/portal/${caseId}/requests?category=payment&title=${encodeURIComponent("Statement of account")}`} className="underline">request one</Link>.</p></Card>
   </>;
-}
-
-function Documents() {
-  const q = useCaseData("documents"); const { caseId } = useParams();
-  if (!q.data) return <Loading q={q} />;
-  return <><h1 className="font-display text-2xl text-forest-900">My Documents</h1>
-    <Card>{q.data.length === 0 ? <p className="text-sm text-muted">Documents we share with you will appear here.</p> : <ul className="divide-y divide-line text-sm">{q.data.map((d: Any) =>
-      <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><span><b>{d.title}</b><span className="block text-xs text-muted">{d.category}{d.date ? ` · ${fdate(d.date)}` : ""}</span></span>
-        <a href={`/api/portal/cases/${caseId}/documents/${d.id}/file`} className="inline-flex min-h-10 items-center rounded-lg px-3 ring-1 ring-line hover:bg-forest-50">Download</a></li>)}</ul>}
-      <p className="mt-3 text-xs text-muted">Downloads are only available while you’re signed in.</p></Card></>;
 }
 
 function Agreement() {
@@ -251,7 +228,8 @@ export function PortalApp() {
           <Route path="/portal" element={<Shell><div /></Shell>} />
           {MENU.map(([path]) => <Route key={path} path={`/portal/:caseId${path ? `/${path}` : ""}`}
             element={<Shell>{{ "": <Home />, payments: <Payments />, documents: <Documents />, agreement: <Agreement />, property: <Property />, updates: <Updates />,
-              notifications: <Notifications />, profile: <Profile />, help: <Help />, security: <Security /> }[path]}</Shell>} />)}
+              notifications: <Notifications />, profile: <Profile />, help: <Help />, security: <Security />,
+              loan: <Loan />, requests: <Requests />, possession: <Possession />, warranties: <Warranties /> }[path]}</Shell>} />)}
           <Route path="*" element={<Navigate to="/portal" replace />} />
         </Routes>
       </BrowserRouter>
