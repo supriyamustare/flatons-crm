@@ -17,6 +17,7 @@ export interface User {
   id: number;
   email: string;
   full_name: string;
+  mobile?: string | null;
   role: Role;
   is_active: boolean;
   last_login_at: string | null;

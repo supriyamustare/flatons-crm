@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
-import { Alert, Button, Modal, TextArea, TextInput } from "../ui";
+import { Alert, Button, Modal, SelectInput, TextArea, TextInput } from "../ui";
+import { useUsers } from "../../hooks/useUsers";
 import { api, errorMessage } from "../../lib/api";
 
 interface Template {
@@ -13,6 +14,7 @@ interface Template {
   interest_base_pct?: number; interest_margin_pct?: number; gst_interest_pct?: number; interest_gst_pct?: number;
   agreement_min_paid_pct: number; agreement_requires_kyc: boolean; agreement_clauses: string[];
   possession_trigger?: string | null; possession_documents?: string[]; readiness_items?: string[];
+  possession_timeline?: string | null; specifications?: string | null; maintenance_terms?: string | null; other_terms?: string | null; welcome_signer_id?: number | null;
 }
 
 /** Admin: the project's cost sheet: details, charges, payment stages and notes. */
@@ -91,11 +93,33 @@ export function ProjectCostSheetDialog({ projectId, onClose }: { projectId: numb
           <TextArea label="Agreement clauses (blank line between clauses)" value={clauses ?? ""} onChange={(e) => setClauses(e.target.value)} rows={8}
             hint="Approved wording from Legal. You can use {project}, {unit_no}, {agreement_value} and {agreement_no}. Leave empty to use the placeholder clauses." />
         </fieldset>
+        <WelcomeEmail t={t} setT={setT} />
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={save.isPending} disabled={total !== 100}>Save</Button>
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** What the welcome email (sent when a flat is booked) says about the project, and who signs it. */
+function WelcomeEmail({ t, setT }: { t: Template; setT: (t: Template) => void }) {
+  const users = useUsers();
+  const managers = (users.data ?? []).filter((u) => u.role === "crm_manager" && u.is_active);
+  const txt = (k: "possession_timeline" | "specifications" | "maintenance_terms" | "other_terms") => (e: { target: { value: string } }) => setT({ ...t, [k]: e.target.value || null });
+  return (
+    <fieldset className="space-y-3 rounded-lg bg-paper p-3">
+      <legend className="text-sm font-semibold">Welcome email</legend>
+      <p className="text-xs text-muted">Sent to the customer as soon as a flat is booked, with the flat and price details filled in. Anything left empty reads “As per the Agreement for Sale”. The wording itself is under Communications.</p>
+      <SelectInput label="Signed by" value={t.welcome_signer_id ?? ""} onChange={(e) => setT({ ...t, welcome_signer_id: e.target.value ? Number(e.target.value) : null })}
+        hint="The CRM manager’s name and mobile appear at the end of the email">
+        <option value="">The first CRM manager</option>{managers.map((u) => <option key={u.id} value={u.id}>{u.full_name}{u.mobile ? ` (${u.mobile})` : " (no mobile yet)"}</option>)}
+      </SelectInput>
+      <TextInput label="Possession timeline" value={t.possession_timeline ?? ""} onChange={txt("possession_timeline")} maxLength={500} placeholder="e.g. December 2028, with a grace period of 6 months" />
+      <TextArea label="Specifications & amenities" value={t.specifications ?? ""} onChange={txt("specifications")} rows={3} maxLength={1500} />
+      <TextArea label="Maintenance & other charges" value={t.maintenance_terms ?? ""} onChange={txt("maintenance_terms")} rows={2} maxLength={1000} />
+      <TextArea label="Other important terms & conditions" value={t.other_terms ?? ""} onChange={txt("other_terms")} rows={3} maxLength={1500} />
+    </fieldset>
   );
 }

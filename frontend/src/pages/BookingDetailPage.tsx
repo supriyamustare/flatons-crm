@@ -32,6 +32,7 @@ function EditDialog({ b, onClose }: { b: Booking; onClose: () => void }) {
   const [partner, setPartner] = useState(b.channel_partner ?? "");
   const [received, setReceived] = useState(String(b.commission_received));
   const [notes, setNotes] = useState(b.notes ?? "");
+  const [commitments, setCommitments] = useState(b.commitments ?? "");
   const n = (v: string) => Math.round(Number(v.replace(/,/g, "")));
   const ok = (n(price) > 0 && n(paid) >= 0 && n(paid) <= n(price) && n(received) >= 0) && referenceOk(mode, ref);
   return (
@@ -39,7 +40,7 @@ function EditDialog({ b, onClose }: { b: Booking; onClose: () => void }) {
       <form className="space-y-4" noValidate onSubmit={(e: FormEvent) => {
         e.preventDefault();
         save.mutate({ id: b.id, agreed_price: n(price), booking_amount: n(paid), booking_date: date, payment_mode: mode || null,
-          payment_reference: ref.trim() || null, channel_partner: partner.trim() || null, commission_received: n(received), notes: notes.trim() || null },
+          payment_reference: ref.trim() || null, channel_partner: partner.trim() || null, commission_received: n(received), notes: notes.trim() || null, commitments: commitments.trim() || null },
           { onSuccess: onClose });
       }}>
         {save.isError && <Alert>{errorMessage(save.error)}</Alert>}
@@ -57,6 +58,7 @@ function EditDialog({ b, onClose }: { b: Booking; onClose: () => void }) {
         <TextInput label="Channel partner" value={partner} onChange={(e) => setPartner(e.target.value)} maxLength={150} />
         <TextInput label="Commission received (₹)" inputMode="numeric" value={received} onChange={(e) => setReceived(e.target.value)}
           hint={b.commission_expected !== null ? `Expected ${formatRupees(b.commission_expected)} (recalculated if the price changes)` : undefined} />
+        <TextArea label="Commitments made to the customer" value={commitments} onChange={(e) => setCommitments(e.target.value)} maxLength={5000} />
         <TextArea label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={5000} />
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
@@ -143,6 +145,7 @@ export function BookingDetailPage() {
       </div>
       {b.status === "booked" && <AgreementSection booking={b} />}
       <PostSalesStatus bookingId={b.id} salesExecId={b.sales_exec?.id ?? null} />
+      {b.commitments && <section className="mt-4 rounded-xl bg-white p-5 ring-1 ring-line"><h2 className="mb-2 font-semibold">Commitments made to the customer</h2><p className="text-sm whitespace-pre-wrap">{b.commitments}</p></section>}
       {b.notes && <section className="mt-4 rounded-xl bg-white p-5 ring-1 ring-line"><h2 className="mb-2 font-semibold">Notes</h2><p className="text-sm whitespace-pre-wrap">{b.notes}</p></section>}
       <section className="mt-4 rounded-xl bg-white p-5 ring-1 ring-line" aria-labelledby="hist-h">
         <h2 id="hist-h" className="mb-3 font-semibold">History</h2>

@@ -85,6 +85,20 @@ npm run typecheck
 npm test
 ```
 
+## Welcome and CRM introduction emails
+
+Both use the company's formats (Mail_formats.docx). They start as **draft** templates under **Communications** and are sent only after someone approves them there. The wording can be edited there.
+
+- **Welcome & confirmation of booking details** is queued as soon as a flat is booked and goes to the email given at booking. It's filled from:
+  - **Property details:** project, unit, tower, floor, configuration, carpet area, parking and channel partner.
+  - **Commercial details** from the unit's cost sheet: basic price, other charges, GST, agreement value, stamp duty, registration and legal charges, booking amount paid, and the balance.
+  - **Key terms:** the payment plan; the possession timeline, specifications, maintenance and other terms from **Project › Cost sheet settings › Welcome email**; and the **commitments made to the customer** entered on the booking. Any of these left empty reads "As per the Agreement for Sale".
+  - **Signature:** the CRM manager chosen there (default: the first CRM manager), with their mobile number.
+- **Introduction from the customer's CRM** is queued when a CRM is assigned to the customer: when a post-sales executive accepts a case, or a manager assigns one. Reassigning to someone else sends the new CRM's introduction. Assigning the same person again sends nothing. It's signed with the CRM's name, mobile and email.
+- **Consent:** both are service emails, so they go to the email given at booking even before onboarding consent is recorded. Opt-outs still apply.
+- **Users:** users have a **Mobile** field (Users › Add or Edit), shown in the emails they sign.
+- **Deploying:** adds migration `2f7a9c1e4b60`, which adds `users.mobile` and `bookings.commitments` and seeds the two draft templates.
+
 ## Customer portal, part 2
 
 New portal sections:

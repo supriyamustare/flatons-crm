@@ -78,6 +78,7 @@ async def create_user(body: UserCreate, request: Request, admin: AdminUser, db: 
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    user.mobile = body.mobile
 
     log_audit(
         db,
@@ -116,6 +117,9 @@ async def update_user(
     if body.full_name is not None and body.full_name != user.full_name:
         changes["full_name"] = {"from": user.full_name, "to": body.full_name}
         user.full_name = body.full_name
+    if "mobile" in body.model_fields_set and body.mobile != user.mobile:
+        changes["mobile"] = {"from": user.mobile, "to": body.mobile}
+        user.mobile = body.mobile
     if body.role is not None and body.role != user.role:
         changes["role"] = {"from": user.role.value, "to": body.role.value}
         user.role = body.role

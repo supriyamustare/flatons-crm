@@ -82,8 +82,24 @@ class TemplateIn(BaseModel):
     stages: Annotated[list[StageIn], Field(min_length=1, max_length=40)]
     notes: Annotated[list[Text], Field(max_length=30)] = []
     signatory: Annotated[PlainText, StringConstraints(max_length=120)] | None = None
+    # For the welcome email sent when a flat is booked
+    possession_timeline: Annotated[PlainText, StringConstraints(max_length=500)] | None = None
+    specifications: Annotated[PlainText, StringConstraints(max_length=1500)] | None = None
+    maintenance_terms: Annotated[PlainText, StringConstraints(max_length=1000)] | None = None
+    other_terms: Annotated[PlainText, StringConstraints(max_length=1500)] | None = None
+    welcome_signer_id: int | None = None  # the CRM manager who signs it (default: the first one)
 
-    @field_validator("developer_name", "site_address", "rera_number", "signatory", mode="before")
+    @field_validator(
+        "developer_name",
+        "site_address",
+        "rera_number",
+        "signatory",
+        "possession_timeline",
+        "specifications",
+        "maintenance_terms",
+        "other_terms",
+        mode="before",
+    )
     @classmethod
     def _blank_is_none(cls, v):
         return None if isinstance(v, str) and not v.strip() else v
@@ -235,6 +251,15 @@ async def edit_project_template(
     project = await db.get(Project, project_id)
     if project is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    if body.welcome_signer_id is not None:
+        from app.models.user import Role, User
+
+        signer = await db.get(User, body.welcome_signer_id)
+        if signer is None or not signer.is_active or signer.role != Role.crm_manager:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "The welcome email must be signed by an active CRM manager",
+            )
     project.cost_sheet = body.model_dump()
     log_audit(
         db,

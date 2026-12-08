@@ -31,6 +31,47 @@ EVENTS: dict[str, dict] = {
         "email": "Dear {customer},\n\nThank you for booking unit {unit} at {project}. Our customer relations team will help you complete your onboarding: we need your KYC documents and contact details.\n\nYour reference: {case_code}.\n\nRegards,\n{company}",
         "sms": "Dear {customer}, welcome to {project} (unit {unit}). Our team will contact you to complete KYC. Ref {case_code}. -{company}",
     },
+    "booking_welcome": {
+        "label": "Welcome & confirmation of booking details (sent when a flat is booked)",
+        "fields": [
+            "date",
+            "tower",
+            "floor",
+            "configuration",
+            "carpet_area",
+            "parking",
+            "channel_partner",
+            "basic_price",
+            "other_charges",
+            "gst",
+            "agreement_value",
+            "additional_charges",
+            "booking_amount",
+            "balance",
+            "payment_plan",
+            "possession_timeline",
+            "specifications",
+            "parking_allocation",
+            "maintenance",
+            "commitments",
+            "other_terms",
+            "crm_name",
+            "crm_designation",
+            "crm_mobile",
+        ],
+        "channels": ["email"],
+        "transactional": True,  # to the email given at booking, before onboarding consent is recorded
+        "subject": "Welcome to {project} – Confirmation of Flat Details & Commercial Terms",
+        "email": 'Date: {date}\n\nDear {customer},\n\nGreetings from {company}!\n\nCongratulations on your new home!\n\nIt gives us immense pleasure to welcome you to the {project} family. We sincerely thank you for placing your trust in us and choosing our project for this important milestone in your life.\n\nAs part of our commitment to transparency and a positive customer experience, we would like to formally share below the key details of your booking, including the flat configuration, commercial aspects and important terms and conditions as discussed and communicated during the sales process.\n\n1. Property & Booking Details\nProject Name: {project}\nFlat/Unit Number: {unit}\nBuilding/Tower: {tower}\nFloor: {floor}\nFlat Configuration: {configuration}\nCarpet Area: {carpet_area}\nParking Details: {parking}\nChannel Partner: {channel_partner}\n\n2. Commercial Details\nBasic Sale Price: {basic_price}\nOther Applicable Charges: {other_charges}\nTaxes/GST (if applicable): {gst}\nTotal Agreement Value (excluding GST): {agreement_value}\nAdditional Charges, if any: {additional_charges}\nBooking Amount Paid: {booking_amount}\nBalance Payment (including GST and additional charges): {balance}\n\n3. Key Terms, Conditions & Commitments\nThe following key terms and details were communicated and discussed with you at the time of booking:\nPayment Plan: {payment_plan}\nPossession Timeline: {possession_timeline}\nSpecifications & Amenities: {specifications}\nParking Allocation/Entitlement: {parking_allocation}\nMaintenance & Other Charges: {maintenance}\nAdditional Commitments, if any: {commitments}\nOther Important Terms & Conditions: {other_terms}\n\n4. Client Acknowledgement & Confirmation\nWe request you to kindly review the above details and confirm that the information pertaining to your flat, project, commercial terms, specifications, amenities and key commitments accurately reflects what was communicated and understood during the sales discussions.\n\nIn case of any discrepancy, clarification or additional commitment discussed during the sales process that is not reflected above, we request you to kindly bring it to our attention so that the same can be reviewed and appropriately addressed.\n\nClient Confirmation:\nPlease reply to this email with the following confirmation: "I/We have reviewed the above-mentioned details and confirm that they accurately reflect my/our understanding of the key property details, commercial terms and commitments communicated during the booking process, subject to the executed Agreement for Sale and applicable project documents."\n\nOnce again, we thank you for choosing {company} and assure you of our continued support throughout your journey with us.\n\nOur relationship goes beyond the purchase of your home. Our CRM team will remain your dedicated point of contact for communication, updates, assistance and resolution of queries during your association with the project.\n\nWe look forward to making your home-buying journey a smooth, transparent and memorable experience.\n\nWarm Regards,\n{crm_name}\n{crm_designation}\n{project}\nMobile: {crm_mobile}\n{company}',
+    },
+    "crm_introduction": {
+        "label": "Introduction from the customer's CRM (sent when a CRM is assigned)",
+        "fields": ["date", "crm_name", "crm_designation", "crm_mobile", "crm_email"],
+        "channels": ["email"],
+        "transactional": True,
+        "subject": "Welcome & Introduction – Your Dedicated CRM Manager",
+        "email": "Date: {date}\n\nDear {customer},\n\nGreetings from {company}!\n\nIt gives me great pleasure to welcome you and introduce myself as your dedicated Customer Relationship Manager (CRM) for {project}.\n\nMy name is {crm_name}, and I will be your primary point of contact for all client-related communication and coordination throughout the project. I will be responsible for ensuring seamless communication, addressing your queries and concerns, facilitating timely updates, and providing you with a smooth and positive client experience.\n\nI strongly believe that effective communication, transparency and prompt resolution of concerns are essential to building a strong and lasting relationship. I assure you of my commitment to providing the necessary support and assistance and ensuring that your association with us is pleasant and hassle-free.\n\nShould you have any queries, require assistance or wish to share any feedback, please feel free to contact me directly. I will be happy to assist you.\n\nI look forward to establishing a long-term association with you and making your experience with us a rewarding one.\n\nWarm Regards,\n{crm_name}\n{crm_designation}\n{project}\nMobile: {crm_mobile}\nEmail: {crm_email}\n{company}",
+    },
     "kyc_clarification": {
         "label": "KYC clarification required",
         "fields": ["document", "reason"],
@@ -262,7 +303,9 @@ async def emit(
             recipient = to[0]
             if not recipient:
                 status, reason = "skipped", "No email address for the recipient"
-        elif profile is None or profile.consent_electronic_at is None:
+        elif profile is None or (
+            profile.consent_electronic_at is None and not EVENTS[event].get("transactional")
+        ):
             status, reason = (
                 "skipped",
                 "No consent to electronic communication on file: send by letter",

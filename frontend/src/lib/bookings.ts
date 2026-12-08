@@ -17,7 +17,7 @@ export interface Booking {
     carpet_sqft: string | null; builtup_sqft: string | null; address_note: string | null };
   booking_date: string; agreement_date: string | null; agreed_price: number; booking_amount: number; balance: number;
   payment_mode: PaymentMode | null; payment_reference: string | null; channel_partner: string | null;
-  commission_pct: string | null; commission_expected: number | null; commission_received: number; notes: string | null;
+  commission_pct: string | null; commission_expected: number | null; commission_received: number; notes: string | null; commitments?: string | null;
   sales_exec: UserBrief | null; recorded_by: UserBrief | null; customer: CustomerDetails;
   partner?: { id: number; name: string; company_name: string | null } | null; created_at: string;
   cancelled_at: string | null; cancellation_reason: string | null;

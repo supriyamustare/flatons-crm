@@ -73,6 +73,7 @@ export function BookFlatDialog({ lead: givenLead, unit: givenUnit, onClose }: {
   const [ref, setRef] = useState("");
   const [partner, setPartner] = useState("");
   const [notes, setNotes] = useState("");
+  const [commitments, setCommitments] = useState("");
   const [handler, setHandler] = useState(givenLead?.assigned_to ? String(givenLead.assigned_to.id) : "");
 
   // Flats that can be booked: available, or on hold for this customer (or with an expired hold)
@@ -111,7 +112,7 @@ export function BookFlatDialog({ lead: givenLead, unit: givenUnit, onClose }: {
     create.mutate({
       lead_id: lead.id, unit_id: Number(unitId), booking_date: date, agreed_price: rupees(price), booking_amount: paid.trim() ? rupees(paid) : 0,
       payment_mode: mode || undefined, payment_reference: ref.trim() || undefined, channel_partner: partner.trim() || undefined,
-      notes: notes.trim() || undefined, sales_exec_id: isManager && handler ? Number(handler) : undefined,
+      notes: notes.trim() || undefined, commitments: commitments.trim() || undefined, sales_exec_id: isManager && handler ? Number(handler) : undefined,
       customer: customerPayload(cust),
     }, { onSuccess: (b) => { onClose(); navigate(`/bookings/${b.id}`); } });
   }
@@ -166,7 +167,9 @@ export function BookFlatDialog({ lead: givenLead, unit: givenUnit, onClose }: {
               <option value="">Me</option>{people.data?.filter((p) => p.id !== me.id).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
             </SelectInput>
           )}
-          <TextArea label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={5000} />
+          <TextArea label="Commitments made to the customer (optional)" value={commitments} onChange={(e) => setCommitments(e.target.value)} maxLength={5000}
+            hint="e.g. a free upgrade or a promised parking spot. Shown to the customer in the welcome email." />
+          <TextArea label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={5000} hint="Internal; not shown to the customer" />
         </>)}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>

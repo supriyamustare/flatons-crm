@@ -261,6 +261,9 @@ async def accept(case_id: int, request: Request, user: Editor, db: DbSession) ->
     case.returned_reason = None
     if case.owner_id is None and user.role == Role.postsales_exec:
         case.owner_id = user.id
+        from app.services.welcome import send_introduction
+
+        await send_introduction(db, case, user)
     svc.event(db, case, "accepted", user)
     log_audit(
         db,
@@ -364,6 +367,10 @@ async def assign(
         raise _http("Choose an active post-sales executive or CRM manager")
     before = case.owner_id
     case.owner_id = owner.id
+    if before != owner.id:
+        from app.services.welcome import send_introduction
+
+        await send_introduction(db, case, owner)
     svc.event(db, case, "assigned", user, {"from": before, "to": owner.id})
     if owner.id != user.id:
         notify(
