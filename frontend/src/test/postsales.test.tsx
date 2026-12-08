@@ -225,4 +225,32 @@ describe("users page", () => {
     await userEvent.click(within(d).getByRole("button", { name: /Add user|Create/ }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/users", expect.objectContaining({ role: "postsales_exec", email: "pooja.test@example.com" })));
   });
+
+  it("KYC tab: send the onboarding link and follow the customer's progress", async () => {
+    const c = { ...base, status: "accepted" as const, onboarding_status: "documents_pending" as const, can_edit: true };
+    const invite = { sent_at: "2026-12-08T05:00:00Z", email: "anita@example.com", expires_at: "2026-12-22T05:00:00Z", expired: false, revoked: false, opened_at: "2026-12-08T06:00:00Z",
+      email_verified_at: "2026-12-08T06:01:00Z", mobile_verified_at: null, details_confirmed_at: null, submitted_at: null };
+    const { post } = mockApi(makeUser("crm_manager"), {
+      get: { "/post-sales/cases/4": c, "/post-sales/cases/4/onboarding-link": { invite: null, onboarding_status: "documents_pending", portal_ready: true, problem: null, can_send: true } },
+      post: { "/post-sales/cases/4/onboarding-link": { invite, onboarding_status: "otp_verification", portal_ready: true, problem: null, can_send: true } },
+    });
+    renderApp("/post-sales/4");
+    await userEvent.click(await screen.findByRole("tab", { name: "KYC" }));
+    const panel = screen.getByRole("tabpanel", { name: "KYC" });
+    await userEvent.click(await within(panel).findByRole("button", { name: "Send onboarding link" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/onboarding-link"));
+    const steps = await within(panel).findByRole("list", { name: "Customer's progress" });
+    expect(steps).toHaveTextContent("✓ Link opened"); expect(steps).toHaveTextContent("✓ Email verified"); expect(steps).toHaveTextContent("○ Submitted for review");
+    expect(within(panel).getByRole("button", { name: "Send a new link" })).toBeInTheDocument();
+  });
+
+  it("KYC tab: without the portal, it says why the link can't be sent", async () => {
+    const c = { ...base, status: "accepted" as const, onboarding_status: "documents_pending" as const, can_edit: true };
+    mockApi(makeUser("crm_manager"), { get: { "/post-sales/cases/4": c, "/post-sales/cases/4/onboarding-link": { invite: null, onboarding_status: "documents_pending", portal_ready: false, problem: "The customer portal isn't switched on yet.", can_send: false } } });
+    renderApp("/post-sales/4");
+    await userEvent.click(await screen.findByRole("tab", { name: "KYC" }));
+    const panel = screen.getByRole("tabpanel", { name: "KYC" });
+    expect(await within(panel).findByText(/The customer portal isn't switched on yet\. Until then/)).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Send onboarding link" })).not.toBeInTheDocument();
+  });
 });
