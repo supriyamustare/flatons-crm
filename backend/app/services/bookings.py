@@ -265,12 +265,9 @@ async def create(
     )
     from app.services.postsales import create_for_booking
 
-    case = await create_for_booking(db, booking, actor)
-    from app.services.welcome import send_welcome
-
-    await db.refresh(booking, ["lead", "unit", "project"])
-    case.booking = booking
-    await send_welcome(db, case)
+    await create_for_booking(
+        db, booking, actor
+    )  # welcome/introduction emails are sent from the case page
     managers = await db.scalars(
         select(User.id).where(
             User.is_active.is_(True), User.role.in_(list(MANAGERS)), User.id != actor.id

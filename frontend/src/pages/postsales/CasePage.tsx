@@ -26,6 +26,7 @@ import { PossessionTab } from "./PossessionTab";
 import { CancellationTab } from "./CancellationTab";
 import { AfterSalesTab } from "./AfterSalesTab";
 import { OnboardingLinkPanel } from "./OnboardingLinkPanel";
+import { CustomerEmailsPanel } from "./CustomerEmailsPanel";
 import { CommunicationsTab } from "./CommunicationsTab";
 
 type Tab = "handover" | "customer" | "kyc" | "ledger" | "receipts" | "demands" | "followups" | "documents" | "agreement" | "ocr" | "loan" | "appointments" | "service" | "possession" | "aftersales" | "cancellation" | "communications" | "history";
@@ -405,7 +406,7 @@ export function CasePage() {
         {c.kyc_total > 0 && <span className="text-muted">KYC {c.kyc_done}/{c.kyc_total} verified</span>}
       </div>
       <CaseTabs tab={tab} setTab={setTab} allowed={allowedTab} />
-      {tab === "handover" && <><Handover c={c} act={act} /><ParkingInfo caseId={c.id} /><CustomerBankDocuments caseId={c.id} /></>}
+      {tab === "handover" && <><Handover c={c} act={act} /><div className="mt-4"><CustomerEmailsPanel caseId={c.id} /></div><ParkingInfo caseId={c.id} /><CustomerBankDocuments caseId={c.id} /></>}
       {tab === "customer" && <Customer key={c.profile?.legal_name ?? ""} c={c} act={act} />}
       {tab === "kyc" && <Kyc c={c} act={act} />}
       {tab === "ledger" && <LedgerTab caseId={c.id} />}

@@ -23,6 +23,7 @@ from app.api import (
     collections,
     comms,
     cost_sheets,
+    customer_emails,
     dashboard,
     demand_bulk,
     demand_doc,
@@ -144,6 +145,7 @@ app.include_router(tds.router, prefix="/api")
 app.include_router(adjustments.router, prefix="/api")
 app.include_router(portal_self.router, prefix="/api")
 app.include_router(onboarding.staff, prefix="/api")
+app.include_router(customer_emails.router, prefix="/api")
 app.include_router(onboarding.router, prefix="/api")
 app.include_router(receipt_doc.files_router, prefix="/api")
 app.include_router(leads.router, prefix="/api")
