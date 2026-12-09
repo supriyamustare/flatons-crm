@@ -244,6 +244,11 @@ async def update_lead(lead_id: int, body: LeadUpdate, user: Writer, db: DbSessio
         )
 
     changed: dict[str, Any] = {}
+    before = {
+        f: getattr(lead, f)
+        for f in ("name", "mobile", "email")
+        if f in changes and changes[f] != getattr(lead, f)
+    }
     for field, new in changes.items():
         old = getattr(lead, field)
         if old == new:
@@ -255,7 +260,17 @@ async def update_lead(lead_id: int, body: LeadUpdate, user: Writer, db: DbSessio
             changed[field] = "changed"
 
     if changed:
-        svc.add_activity(db, lead, actor=user, type="updated", details={"changes": changed})
+        from app.services.customer_sync import sync_from_lead
+
+        synced = await sync_from_lead(
+            db, lead, before, user
+        )  # the booking and post-sales copies follow
+        details: dict[str, Any] = {"changes": changed}
+        if synced["updated"]:
+            details["also_updated"] = synced["updated"]
+        if synced["kept"]:
+            details["not_updated"] = synced["kept"]
+        svc.add_activity(db, lead, actor=user, type="updated", details=details)
         await db.commit()
     return await _detail(db, user, lead)
 
