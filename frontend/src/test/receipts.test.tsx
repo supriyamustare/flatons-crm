@@ -111,11 +111,19 @@ describe("receipts tab", () => {
       submitted_at: null, approved_by: null, approved_at: null, charges: [], schedule: [], problems: [], can_edit: false, can_approve: false, head_labels: {},
       totals: { agreement_value: 3_225_000, gst: 32_250, statutory: 255_800, other: 95_121, total_payable: 3_608_171, schedule_amount: 3_225_000, schedule_gst: 32_250 },
       balances: data.balances };
-    mockApi(makeUser("finance"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/ledger": ledger, "/post-sales/cases/4/receipts": data } });
+    const other_charges = [...data.other_charges, { head: "registration", label: "Registration", total: 30_000, paid: 0, outstanding: 30_000 },
+      { head: "legal", label: "Legal charges", total: 10_000, paid: 0, outstanding: 10_000 }];
+    mockApi(makeUser("finance"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/ledger": ledger, "/post-sales/cases/4/receipts": { ...data, other_charges } } });
     renderApp("/statement/4");
     const st = await screen.findByRole("article", { name: "Statement of account" });
     expect(st).toHaveTextContent("Anita Desai");
-    expect(st).toHaveTextContent("Total payable₹ 36,08,171");
+    // stamp duty (2,25,800) and legal (10,000) are paid directly at registration: not on the statement
+    expect(st).toHaveTextContent("Total payable₹ 33,72,371");
+    expect(st).toHaveTextContent("Total outstanding₹ 33,72,371");
+    expect(st).toHaveTextContent("Other charges outstanding₹ 30,000");
+    expect(st).toHaveTextContent("Registration₹ 30,000");
+    expect(within(st).queryByText("Stamp duty")).not.toBeInTheDocument();
+    expect(within(st).queryByText("Legal charges")).not.toBeInTheDocument();
     expect(st).toHaveTextContent("RCT-00001");
     expect(st).toHaveTextContent("Waiting for confirmation");
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
