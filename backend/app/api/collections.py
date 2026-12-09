@@ -29,6 +29,10 @@ ROLES = (
 Viewer = Annotated[User, Depends(require_role(*ROLES))]
 
 
+def slab_key(name: str) -> str:
+    return " ".join(name.split()).casefold()
+
+
 async def rows(db, project_id: int | None, q: str | None) -> tuple[list[str], list[dict]]:
     data = await mis.money(db, mis.Filters(project_id=project_id))
     ids = [r["case_id"] for r in data]
@@ -41,6 +45,7 @@ async def rows(db, project_id: int | None, q: str | None) -> tuple[list[str], li
         ):
             agreements[a.case_id] = a
     slabs: list[str] = []  # every slab name, in schedule order, across the projects shown
+    labels: dict[str, str] = {}  # matching key -> the name shown
     out = []
     needle = (q or "").strip().lower()
     for r in data:
@@ -54,15 +59,22 @@ async def rows(db, project_id: int | None, q: str | None) -> tuple[list[str], li
         a = agreements.get(r["case_id"])
         stages = {}
         for s in r.get("stages", []):
-            if s["name"] not in slabs:
-                slabs.append(s["name"])
-            stages[s["name"]] = {
-                "amount": s["amount"],
-                "demanded": s["amount"] if s["due"] else 0,
-                "paid": s["paid"],
-                "due": s["outstanding"] if s["due"] else 0,
-                "due_date": s["due_date"],
-            }
+            # one column per slab, however its name was typed ("1st Slab", "1st slab ", "1st  Slab")
+            k = slab_key(s["name"])
+            label = labels.setdefault(k, " ".join(s["name"].split()))
+            if label not in slabs:
+                slabs.append(label)
+            v = stages.setdefault(
+                label, {"amount": 0, "demanded": 0, "paid": 0, "due": 0, "due_date": None}
+            )
+            v["amount"] += s[
+                "amount"
+            ]  # a slab listed twice in one ledger is added up, not overwritten
+            v["demanded"] += s["amount"] if s["due"] else 0
+            v["paid"] += s["paid"]
+            v["due"] += s["outstanding"] if s["due"] else 0
+            if s["due_date"] and (v["due_date"] is None or s["due_date"] < v["due_date"]):
+                v["due_date"] = s["due_date"]
         demanded = sum(v["demanded"] for v in stages.values())
         paid = r.get("received", 0) if r["has_ledger"] else 0
         out.append(

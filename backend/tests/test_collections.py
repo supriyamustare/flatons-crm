@@ -88,3 +88,26 @@ async def test_agreement_date_search_filter_export_and_roles(login_as, db, case)
     ex, _ = await login_as(Role.executive)
     assert (await ex.get("/api/collections")).status_code == 403
     _ = select
+
+
+async def test_one_column_per_slab_however_the_name_was_typed(login_as, db, case):
+    """A slab typed differently ("1st slab ", "1ST  Slab") still lands in the one "1st Slab" column, and a slab
+    listed twice in a ledger is added up rather than overwritten."""
+    from app.models.ledger import Ledger
+
+    plinth, slab = await setup_money(login_as, db, case)
+    db.expunge_all()
+    led = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    second = next(i for i in led.schedule if i.name == "2nd Slab")
+    extra = second.amount + second.gst
+    second.name = "1ST  slab "
+    await db.commit()
+    fin, _ = await login_as(Role.finance)
+    r = (await fin.get("/api/collections")).json()
+    assert [x for x in r["slabs"] if x.casefold().startswith("1st")] == [
+        "1st Slab"
+    ] and "2nd Slab" not in r["slabs"]
+    v = r["rows"][0]["stages"]["1st Slab"]
+    assert (
+        v["demanded"] == slab and v["amount"] == slab + extra
+    )  # the renamed one isn't demanded yet
