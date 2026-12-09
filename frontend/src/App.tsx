@@ -43,7 +43,7 @@ const BookingsPage = lazy(() => import("./pages/BookingsPage").then((m) => ({ de
 const BookingDetailPage = lazy(() => import("./pages/BookingDetailPage").then((m) => ({ default: m.BookingDetailPage })));
 const InboxPage = lazy(() => import("./pages/InboxPage").then((m) => ({ default: m.InboxPage })));
 const ConnectionsPage = lazy(() => import("./pages/ConnectionsPage").then((m) => ({ default: m.ConnectionsPage })));
-const ReportsPage = lazy(() => import("./pages/ReportsPage").then((m) => ({ default: m.ReportsPage })));
+const ReportsHub = lazy(() => import("./pages/reports/ReportsHub").then((m) => ({ default: m.ReportsHub })));
 const MarketingPage = lazy(() => import("./pages/MarketingPage").then((m) => ({ default: m.MarketingPage })));
 const PipelinePage = lazy(() => import("./pages/PipelinePage").then((m) => ({ default: m.PipelinePage })));
 const FollowUpsPage = lazy(() => import("./pages/FollowUpsPage").then((m) => ({ default: m.FollowUpsPage })));
@@ -107,12 +107,12 @@ export function AppRoutes() {
           </Route>
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:id" element={<ProjectDetailPage />} />
+          <Route path="reports" element={<ReportsHub />} />
           <Route element={<RequireRole roles={["admin", "manager", "executive"]} />}>
             <Route path="follow-ups" element={<FollowUpsPage />} />
             <Route path="pipeline" element={<PipelinePage />} />
             <Route path="channel-partners" element={<ChannelPartnersPage />} />
             <Route path="channel-partners/:partnerId" element={<ChannelPartnerDetailPage />} />
-            <Route path="reports" element={<ReportsPage />} />
             <Route path="visits" element={<VisitsPage />} />
             <Route path="calls" element={<CallsPage />} />
           </Route>

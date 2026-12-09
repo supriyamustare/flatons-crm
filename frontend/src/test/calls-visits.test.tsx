@@ -56,7 +56,7 @@ describe("helpers", () => {
   it("puts the extra pages under More on phones", () => {
     const admin = mobileNavFor("admin");
     expect(admin.bar.map((i) => i.label)).toEqual(["Dashboard", "Leads", "Enquiries", "Follow-ups", "Site visits"]);
-    expect(admin.more.map((i) => i.label)).toEqual(["Projects", "Centralize", "Post-sales", "Bookings", "Calendar", "Service", "MIS", "Bank reconciliation", "Communications", "Pipeline", "Channel partners", "Calls", "Reports", "Marketing", "Connections", "Users", "My account"]);
+    expect(admin.more.map((i) => i.label)).toEqual(["Projects", "Centralize", "Post-sales", "Bookings", "Reports", "Calendar", "Service", "MIS", "Bank reconciliation", "Communications", "Pipeline", "Channel partners", "Calls", "Marketing", "Connections", "Users", "My account"]);
     expect(mobileNavFor("docs").bar.map((i) => i.label)).toEqual(["Dashboard", "Leads"]);
     expect(mobileNavFor("site").bar.map((i) => i.label)).toEqual(["Dashboard", "Post-sales", "Calendar"]);  // phone users get the calendar in the bar
   });

@@ -177,7 +177,7 @@ function StaffView({ r }: { r: StaffReport }) {
   );
 }
 
-export function ReportsPage() {
+export function ReportsPage({ switcher }: { switcher?: ReactNode } = {}) {
   const me = useCurrentUser();
   const isManager = me.role === "admin" || me.role === "manager";
   const kinds: ReportKind[] = isManager ? ["calls", "visits", "conversion", "campaigns", "staff"] : ["calls", "visits", "conversion", "staff"];
@@ -208,6 +208,7 @@ export function ReportsPage() {
           <a href={exportUrl(kind, q)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-white px-4 text-sm font-medium ring-1 ring-line hover:bg-forest-50">
             <Download className="size-4" aria-hidden />Download CSV
           </a>) : undefined} />
+      {switcher}
       <div role="tablist" aria-label="Reports" className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-white p-1 ring-1 ring-line">
         {kinds.map((k) => (
           <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)}
