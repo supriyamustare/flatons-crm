@@ -46,7 +46,12 @@ export function describeActivity(a: ActivityLike): ReactNode {
     }
     case "updated": {
       const fields = Object.keys((d.changes as Record<string, unknown>) ?? {}).map((k) => FIELD_LABELS[k] ?? k);
-      return <>Updated {fields.join(", ")}</>;
+      const also = (d.also_updated as string[] | undefined) ?? [];
+      const kept = (d.not_updated as string[] | undefined) ?? [];
+      const where = (xs: string[]) => [...new Set(xs.map((x) => x.split(" ")[0]))].join(", ");
+      return <>Updated {fields.join(", ")}
+        {also.length > 0 && <span className="block text-xs text-muted">Also updated on {where(also)}</span>}
+        {kept.length > 0 && <span className="block text-xs text-muted">Left as changed by post-sales: {kept.join(", ")}</span>}</>;
     }
     case "note":
       return <>Added a note</>;

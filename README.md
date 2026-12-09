@@ -85,6 +85,15 @@ npm run typecheck
 npm test
 ```
 
+## Lead edits reach the booking and post-sales
+
+Changing a lead's **name, mobile or email** also updates the same detail on the customer's **booking** and **post-sales customer profile**. The case page, Centralize, demand letters, emails and the customer portal all then use the new value.
+
+- A detail is updated only if it still holds the lead's old value, or is empty.
+- If post-sales has deliberately changed it (for example the full legal name as on the PAN), it's left as it is.
+- The lead's history says where the change was also made and what was left as changed by post-sales.
+- The customer's case history records "updated from the lead".
+
 ## Demands: one demand for everything due
 
 - **A new booking** made after some slabs are already complete gets **one first demand** (one DMD number, one letter, one email) covering all those slabs, for example "Plinth + 1st Slab + 2nd Slab". It doesn't get a separate demand per slab.
