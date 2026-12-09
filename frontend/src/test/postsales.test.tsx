@@ -253,4 +253,38 @@ describe("users page", () => {
     expect(await within(panel).findByText(/The customer portal isn't switched on yet\. Until then/)).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Send onboarding link" })).not.toBeInTheDocument();
   });
+
+  it("Handover tab: the welcome and introduction emails are sent with buttons", async () => {
+    const c = { ...base, status: "accepted" as const, can_edit: true };
+    const none = { template_ready: true, last: null, times_sent: 0 };
+    const state = { welcome: none, introduction: none, default_crm_id: 7, welcome_signer: "Sonal Rathore", can_send: true,
+      crms: [{ id: 7, name: "Priya Nair", role: "postsales_exec", mobile: "+919123456780" }, { id: 8, name: "Sonal Rathore", role: "crm_manager", mobile: null }] };
+    const sent = { status: "queued", reason: null, recipient: "anita@example.com", queued_at: "2026-12-09T06:00:00Z", sent_at: null, signed_by: null };
+    const { post } = mockApi(makeUser("crm_manager"), {
+      get: { "/post-sales/cases/4": c, "/post-sales/cases/4/customer-emails": state },
+      post: { "/post-sales/cases/4/customer-emails/welcome": { ...state, welcome: { ...none, last: sent, times_sent: 1 } },
+        "/post-sales/cases/4/customer-emails/introduction": { ...state, introduction: { ...none, last: { ...sent, signed_by: "Sonal Rathore" }, times_sent: 1 } } },
+    });
+    renderApp("/post-sales/4?tab=handover");
+    const box = await screen.findByRole("region", { name: "Welcome & introduction emails" });
+    expect(within(box).getAllByText("Not sent yet")).toHaveLength(2);
+    await userEvent.click(within(box).getByRole("button", { name: "Send welcome email" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/customer-emails/welcome", undefined));
+    expect(await within(box).findByRole("button", { name: "Send again" })).toBeInTheDocument();
+    expect(within(box).getByLabelText("From")).toHaveValue("7");  // the case's CRM by default
+    await userEvent.selectOptions(within(box).getByLabelText("From"), "8");
+    await userEvent.click(within(box).getByRole("button", { name: "Send introduction email" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/customer-emails/introduction", { crm_id: 8 }));
+    expect(await within(box).findByText(/from Sonal Rathore/)).toBeInTheDocument();
+  });
+
+  it("Handover tab: without an approved template the button is off and says why", async () => {
+    const c = { ...base, status: "accepted" as const, can_edit: true };
+    const off = { template_ready: false, last: null, times_sent: 0 };
+    mockApi(makeUser("crm_manager"), { get: { "/post-sales/cases/4": c, "/post-sales/cases/4/customer-emails": { welcome: off, introduction: off, default_crm_id: null, welcome_signer: null, can_send: true, crms: [] } } });
+    renderApp("/post-sales/4?tab=handover");
+    const box = await screen.findByRole("region", { name: "Welcome & introduction emails" });
+    expect(within(box).getByRole("button", { name: "Send welcome email" })).toBeDisabled();
+    expect(within(box).getByText("Approve the welcome template under Communications first.")).toBeInTheDocument();
+  });
 });

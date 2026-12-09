@@ -100,6 +100,15 @@ async def test_welcome_email_on_booking(login_as, db):
         channel_partner="Square Realty",
         signer=sonal["id"],
     )
+    assert await messages(db, case_id, "booking_welcome") == []  # not automatic any more
+    crm, _ = await login_as(Role.crm_manager)
+    st = (await crm.get(f"/api/post-sales/cases/{case_id}/customer-emails")).json()
+    assert st["welcome"]["template_ready"] and st["welcome"]["last"] is None and st["can_send"]
+    r = await crm.post(f"/api/post-sales/cases/{case_id}/customer-emails/welcome")
+    assert r.status_code == 200, r.text
+    assert (
+        r.json()["welcome"]["last"]["status"] == "queued" and r.json()["welcome"]["times_sent"] == 1
+    )
     [m] = await messages(db, case_id, "booking_welcome")
     # no onboarding consent yet: it still goes to the email given at booking
     assert (
@@ -172,10 +181,17 @@ async def test_welcome_email_on_booking(login_as, db):
 
 async def test_no_approved_template_means_no_email(login_as, db):
     _, case_id = await book(db, login_as)
+    crm, _ = await login_as(Role.crm_manager)
+    r = await crm.post(f"/api/post-sales/cases/{case_id}/customer-emails/welcome")
+    assert r.status_code == 422 and "isn't approved yet" in r.text
     assert await messages(db, case_id, "booking_welcome") == []
+    fin, _ = await login_as(Role.finance)
+    assert (
+        await fin.post(f"/api/post-sales/cases/{case_id}/customer-emails/welcome")
+    ).status_code == 403
 
 
-async def test_introduction_when_a_crm_is_assigned(login_as, db, case):
+async def test_introduction_by_button(login_as, db, case):
     await approved(
         login_as,
         event="crm_introduction",
@@ -197,11 +213,26 @@ async def test_introduction_when_a_crm_is_assigned(login_as, db, case):
         )
     ).json()
     _, exu = await login_as(Role.postsales_exec)
+    # assigning a CRM no longer sends anything by itself
     assert (
-        await messages(db, case, "crm_introduction") == []
-    )  # accepted before the template was approved
-    r = await crm.post(f"/api/post-sales/cases/{case}/assign", json={"owner_id": priya["id"]})
+        await crm.post(f"/api/post-sales/cases/{case}/assign", json={"owner_id": priya["id"]})
+    ).status_code == 200
+    assert await messages(db, case, "crm_introduction") == []
+    st = (await crm.get(f"/api/post-sales/cases/{case}/customer-emails")).json()
+    assert st["default_crm_id"] == priya["id"] and {c["name"] for c in st["crms"]} >= {
+        "Priya Nair",
+        exu.full_name,
+    }
+    fin, finu = await login_as(Role.finance)
+    bad = await crm.post(
+        f"/api/post-sales/cases/{case}/customer-emails/introduction", json={"crm_id": finu.id}
+    )
+    assert bad.status_code == 422
+    r = await crm.post(
+        f"/api/post-sales/cases/{case}/customer-emails/introduction", json={"crm_id": priya["id"]}
+    )
     assert r.status_code == 200, r.text
+    assert r.json()["introduction"]["last"]["signed_by"] == "Priya Nair"
     [m] = await messages(db, case, "crm_introduction")
     assert (
         m.status == "queued" and m.subject == "Welcome & Introduction – Your Dedicated CRM Manager"
@@ -211,14 +242,18 @@ async def test_introduction_when_a_crm_is_assigned(login_as, db, case):
         and "Mobile: +919123456780" in m.body
         and "Email: priya@flatons.in" in m.body
     )
-    await crm.post(f"/api/post-sales/cases/{case}/assign", json={"owner_id": priya["id"]})
-    assert len(await messages(db, case, "crm_introduction")) == 1  # same CRM: not again
-    await crm.post(f"/api/post-sales/cases/{case}/assign", json={"owner_id": exu.id})
+    # it can be sent again, from someone else too
+    await crm.post(
+        f"/api/post-sales/cases/{case}/customer-emails/introduction", json={"crm_id": priya["id"]}
+    )
+    await crm.post(
+        f"/api/post-sales/cases/{case}/customer-emails/introduction", json={"crm_id": exu.id}
+    )
     intros = await messages(db, case, "crm_introduction")
     assert (
-        len(intros) == 2
-        and f"My name is {exu.full_name}" in intros[1].body
-        and "Mobile: —" in intros[1].body
+        len(intros) == 3
+        and f"My name is {exu.full_name}" in intros[2].body
+        and "Mobile: —" in intros[2].body
     )
 
     # clearing a mobile
@@ -226,36 +261,21 @@ async def test_introduction_when_a_crm_is_assigned(login_as, db, case):
     assert r.status_code == 200 and r.json()["mobile"] is None
 
 
-async def test_introduction_follows_the_welcome(login_as, db):
-    for ev in ("booking_welcome", "crm_introduction"):
-        await approved(
-            login_as, event=ev, subject=comms.EVENTS[ev]["subject"], body=comms.EVENTS[ev]["email"]
-        )
-    admin, _ = await login_as(Role.admin)
-    sonal = (
-        await admin.post(
-            "/api/users",
-            json={
-                "email": "sonal@flatons.in",
-                "full_name": "Sonal Rathore",
-                "role": "crm_manager",
-                "password": "Str0ng-Passw0rd!",
-                "mobile": "9876543210",
-            },
-        )
-    ).json()
-    _, case_id = await book(db, login_as, signer=sonal["id"])
-    [w] = await messages(db, case_id, "booking_welcome")
-    [i] = await messages(db, case_id, "crm_introduction")
-    assert i.id > w.id and i.send_after > w.send_after and i.status == "queued"
-    assert "My name is Sonal Rathore" in i.body and "Mobile: +919876543210" in i.body
-    # assigning her later doesn't repeat it; a different CRM still introduces themselves
+async def test_welcome_can_be_sent_again(login_as, db):
+    await approved(
+        login_as,
+        event="booking_welcome",
+        subject=comms.EVENTS["booking_welcome"]["subject"],
+        body=comms.EVENTS["booking_welcome"]["email"],
+    )
+    _, case_id = await book(db, login_as)
     crm, _ = await login_as(Role.crm_manager)
-    await crm.post(f"/api/post-sales/cases/{case_id}/assign", json={"owner_id": sonal["id"]})
-    assert len(await messages(db, case_id, "crm_introduction")) == 1
-    _, exu = await login_as(Role.postsales_exec)
-    await crm.post(f"/api/post-sales/cases/{case_id}/assign", json={"owner_id": exu.id})
-    assert len(await messages(db, case_id, "crm_introduction")) == 2
+    for _ in range(2):
+        assert (
+            await crm.post(f"/api/post-sales/cases/{case_id}/customer-emails/welcome")
+        ).status_code == 200
+    assert len(await messages(db, case_id, "booking_welcome")) == 2
+    assert await messages(db, case_id, "crm_introduction") == []  # nothing goes with it by itself
 
 
 async def test_no_welcome_no_introduction_at_booking(login_as, db):

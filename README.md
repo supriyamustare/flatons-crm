@@ -109,17 +109,18 @@ Deploying adds migration `9e3c5a7b1d82`.
 
 ## Welcome and CRM introduction emails
 
-Both use the company's formats (Mail_formats.docx). They start as **draft** templates under **Communications** and are sent only after someone approves them there. The wording can be edited there.
+Both use the company's formats (Mail_formats.docx). They are **sent with buttons**, not automatically: on the customer's **Handover** tab, the **Welcome & introduction emails** panel. The buttons are for admins, CRM managers and post-sales executives.
 
-- **Welcome & confirmation of booking details** is queued as soon as a flat is booked and goes to the email given at booking. It's filled from:
+- **Send welcome email:** Welcome & confirmation of booking details. It's filled from:
   - **Property details:** project, unit, tower, floor, configuration, carpet area, parking and channel partner.
-  - **Commercial details** from the unit's cost sheet: basic price, other charges, GST, agreement value, stamp duty, registration and legal charges, booking amount paid, and the balance.
-  - **Key terms:** the payment plan; the possession timeline, specifications, maintenance and other terms from **Project › Cost sheet settings › Welcome email**; and the **commitments made to the customer** entered on the booking. Any of these left empty reads "As per the Agreement for Sale".
-  - **Signature:** the CRM manager chosen there (default: the first CRM manager), with their mobile number.
-- **Introduction from the customer's CRM** is queued about 2 minutes after the welcome email, signed by the same CRM manager who signs the welcome. If a *different* CRM is assigned later (a post-sales executive accepts the case, or a manager assigns it), that person's own introduction follows. Assigning someone who has already introduced themselves sends nothing. Without an approved welcome email, no introduction goes out at booking; it goes on assignment instead.
-- **Consent:** both are service emails, so they go to the email given at booking even before onboarding consent is recorded. Opt-outs still apply.
+  - **Commercial details** from the unit's cost sheet: price, other charges, GST, agreement value, additional charges, booking amount paid and the balance.
+  - **Key terms:** the payment plan and the project's welcome-email settings (possession timeline, specifications, maintenance, other terms), plus the commitments made at booking.
+  - **Signature:** the CRM manager chosen in Cost sheet settings › Welcome email.
+- **Send introduction email:** you choose **From** which CRM it comes from. The default is the case's assigned CRM, else the welcome signer. It's signed with their name, mobile and email.
+- **Sending again:** either can be sent again. The panel shows the last one's status (sending, sent, held, failed or not sent, with the reason), when, to whom, and from whom.
+- **Booking, accepting or assigning a case sends neither.**
+- **Templates:** the wording is under **Communications**, and the templates must be approved before the buttons work. They're service emails, so they go before onboarding consent is recorded; opt-outs still apply.
 - **Users:** users have a **Mobile** field (Users › Add or Edit), shown in the emails they sign.
-- **Deploying:** adds migration `2f7a9c1e4b60`, which adds `users.mobile` and `bookings.commitments` and seeds the two draft templates.
 
 ## Customer portal, part 2
 
