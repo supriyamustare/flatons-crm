@@ -164,11 +164,10 @@ async def position(db: DbSession, case: PostSalesCase) -> dict:
     paid = payments.position(ledger, receipts)["paid_by_stage"] if ledger else {}
     outstanding = 0
     if ledger:
-        for d in open_demands:
-            item = next((i for i in ledger.schedule if i.seq == d.stage_seq), None)
-            outstanding += max(
-                0, (item.amount + item.gst - paid.get(d.stage_seq, 0)) if item else 0
-            )
+        from app.services.demands import stages_of
+
+        unpaid = {i.seq: max(0, i.amount + i.gst - paid.get(i.seq, 0)) for i in ledger.schedule}
+        outstanding = sum(unpaid.get(s, 0) for s in {s for d in open_demands for s in stages_of(d)})
     disputes = list(
         await db.scalars(
             select(Ticket).where(Ticket.case_id == case.id, Ticket.status != TicketStatus.closed)

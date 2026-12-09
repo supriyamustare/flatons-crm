@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.crypto import decrypt
 from app.models.agreement import Agreement, AgreementStatus
 from app.models.booking import Booking, BookingStatus
-from app.models.demand import Demand
+from app.models.demand import Demand, DemandStatus
 from app.models.ledger import Ledger, LedgerStatus, TriggerType
 from app.models.milestone import ProjectMilestone
 from app.models.payment import Receipt
@@ -60,18 +60,74 @@ async def receipts_for(db: AsyncSession, case_id: int) -> list[Receipt]:
     return list(await db.scalars(select(Receipt).where(Receipt.case_id == case_id)))
 
 
-def amounts(
-    ledger: Ledger, receipts: list[Receipt], stage_seq: int, today: date
-) -> tuple[int, int]:
-    """(this stage still unpaid incl. GST, earlier demanded stages still unpaid)."""
+def stages_of(d: Demand) -> list[int]:
+    """The stages a demand covers."""
+    return sorted(d.covers) if d.covers else [d.stage_seq]
+
+
+def unpaid_by_stage(ledger: Ledger, receipts: list[Receipt]) -> dict[int, int]:
     paid = payments.position(ledger, receipts)["paid_by_stage"]
-    unpaid = {i.seq: max(0, i.amount + i.gst - paid.get(i.seq, 0)) for i in ledger.schedule}
+    return {i.seq: max(0, i.amount + i.gst - paid.get(i.seq, 0)) for i in ledger.schedule}
+
+
+def outstanding(ledger: Ledger, receipts: list[Receipt], d: Demand) -> int:
+    """What's still unpaid on the stages this demand covers."""
+    unpaid = unpaid_by_stage(ledger, receipts)
+    return sum(unpaid.get(s, 0) for s in stages_of(d))
+
+
+def amounts(
+    ledger: Ledger, receipts: list[Receipt], stages: int | list[int], today: date
+) -> tuple[int, int]:
+    """(the demand's own stages still unpaid incl. GST, earlier demanded stages still unpaid)."""
+    seqs = [stages] if isinstance(stages, int) else list(stages)
+    unpaid = unpaid_by_stage(ledger, receipts)
+    top = max(seqs)
     earlier = sum(
         unpaid[i.seq]
         for i in ledger.schedule
-        if i.seq != stage_seq and ledger_svc.is_due(i, today) and i.seq < stage_seq
+        if i.seq not in seqs and i.seq < top and ledger_svc.is_due(i, today)
     )
-    return unpaid.get(stage_seq, 0), earlier
+    return sum(unpaid.get(s, 0) for s in seqs), earlier
+
+
+async def live_demands(db: AsyncSession, case_id: int) -> list[Demand]:
+    return list(
+        await db.scalars(
+            select(Demand).where(Demand.case_id == case_id, Demand.status != DemandStatus.cancelled)
+        )
+    )
+
+
+def pending_stages(
+    ledger: Ledger, receipts: list[Receipt], live: list[Demand], today: date, upto: int
+) -> list[int]:
+    """`upto` plus the earlier construction slabs that are due, still unpaid and not yet in any demand: they go into
+    one demand together (e.g. a new booking after several slabs are complete gets one demand for all of them).
+    Unpaid stages already demanded (and the booking/date stages) show as earlier dues instead."""
+    covered = {s for d in live for s in stages_of(d)}
+    unpaid = unpaid_by_stage(ledger, receipts)
+    return [
+        i.seq
+        for i in sorted(ledger.schedule, key=lambda x: x.seq)
+        if i.seq == upto
+        or (
+            i.seq < upto
+            and i.trigger_type
+            == TriggerType.on_milestone  # construction slabs; booking/date stages stay separate
+            and i.seq not in covered
+            and unpaid.get(i.seq, 0) > 0
+            and ledger_svc.is_due(i, today)
+        )
+    ]
+
+
+def stage_label(items: list) -> str:
+    names = [i.name for i in items]
+    label = " + ".join(names)
+    if len(label) > 120:
+        label = f"{names[0]} to {names[-1]} ({len(names)} stages)"[:120]
+    return label
 
 
 async def new_demand(
@@ -84,19 +140,26 @@ async def new_demand(
     milestone_id: int | None = None,
     version: int = 1,
     supersedes: int | None = None,
+    covers: list[int] | None = None,
 ) -> Demand | None:
-    item = next((i for i in ledger.schedule if i.seq == seq), None)
-    if item is None or item.demanded_on is None:
+    seqs = sorted(set(covers or [seq]))
+    seq = seqs[-1]
+    by_seq = {i.seq: i for i in ledger.schedule}
+    item = by_seq.get(seq)
+    if item is None or item.demanded_on is None or any(s not in by_seq for s in seqs):
         return None
-    stage, earlier = amounts(ledger, await receipts_for(db, case.id), seq, today)
+    for s in seqs:  # every stage in it counts as demanded from now
+        by_seq[s].demanded_on = by_seq[s].demanded_on or today
+    stage, earlier = amounts(ledger, await receipts_for(db, case.id), seqs, today)
     d = Demand(
         case_id=case.id,
         stage_seq=seq,
-        stage_name=item.name,
+        covers=seqs if len(seqs) > 1 else None,
+        stage_name=stage_label([by_seq[s] for s in seqs]),
         stage_amount=stage,
         previous_dues=earlier,
         total_due=stage + earlier,
-        demanded_on=item.demanded_on,
+        demanded_on=max(by_seq[s].demanded_on for s in seqs),
         due_date=item.due_date or item.demanded_on,
         prepared_by_id=actor.id if actor else None,
         milestone_id=milestone_id,
@@ -110,7 +173,7 @@ async def new_demand(
         case,
         "demand_created",
         actor,
-        {"demand": code(d), "stage": item.name, "total_due": d.total_due},
+        {"demand": code(d), "stage": d.stage_name, "total_due": d.total_due},
     )
     return d
 
@@ -162,11 +225,14 @@ async def apply_milestone(
             {"milestone": milestone.name, "due_date": due.isoformat()},
         )
         if ledger.status == LedgerStatus.approved:
-            for i in hit:
-                if await new_demand(
-                    db, case, ledger, i.seq, actor, today, milestone_id=milestone.id
-                ):
-                    summary["demands"] += 1
+            top = max(i.seq for i in hit)
+            covers = pending_stages(
+                ledger, await receipts_for(db, case.id), await live_demands(db, case.id), today, top
+            )
+            if covers and await new_demand(
+                db, case, ledger, top, actor, today, milestone_id=milestone.id, covers=covers
+            ):
+                summary["demands"] += 1
         else:
             summary["ledgers_not_approved"] += 1
     return summary
@@ -179,7 +245,7 @@ async def letter(db: AsyncSession, demand: Demand, case: PostSalesCase, ledger: 
     legal = await db.get(ProjectLegal, project.id)
     bank = await db.get(ProjectBank, project.id)
     profile = await db.get(CustomerProfile, case.id)
-    item = next((i for i in ledger.schedule if i.seq == demand.stage_seq), None)
+    covered = [i for i in ledger.schedule if i.seq in stages_of(demand)]
     notes = [
         n
         for n in merged(project.cost_sheet, None).get("notes", [])
@@ -198,8 +264,9 @@ async def letter(db: AsyncSession, demand: Demand, case: PostSalesCase, ledger: 
         "unit_no": b.unit.unit_no,
         "agreed_price": b.agreed_price,
         "stage": demand.stage_name,
-        "stage_base": item.amount if item else None,
-        "stage_gst": item.gst if item else None,
+        "stage_base": sum(i.amount for i in covered) if covered else None,
+        "stage_gst": sum(i.gst for i in covered) if covered else None,
+        "stages": [{"name": i.name, "amount": i.amount, "gst": i.gst} for i in covered],
         "stage_amount": demand.stage_amount,
         "previous_dues": demand.previous_dues,
         "total_due": demand.total_due,

@@ -111,7 +111,7 @@ async def test_one_click_lists_milestones_without_certificate_and_merges_several
     for name, mid in ids.items():
         await upload_certificate(crm, pid, mid, name)
     p = (await crm.get(f"/api/projects/{pid}/demands/send-preview")).json()
-    assert p["missing_certificates"] == [] and p["demands"] == 4
+    assert p["missing_certificates"] == [] and p["demands"] == 2 and p["stages"] == 4
     await crm.post(f"/api/projects/{pid}/demands/send", json={})
     msgs = list(
         await db.scalars(

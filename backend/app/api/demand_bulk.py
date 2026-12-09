@@ -3,8 +3,8 @@
 Demands are drafted for every booked customer when a construction milestone is verified. Nothing goes to the
 customer until a CRM manager or admin presses **Approve and send demands** on the project: then, for every booked
 customer in the project, every completed (verified) milestone's demand is created if missing, approved and sent,
-whatever floor the flat is on. Each customer gets one email: the latest stage's letter, which carries the earlier
-unpaid stages as earlier dues. Customers whose agreement isn't registered (or whose ledger isn't approved) are held
+whatever floor the flat is on. Each customer gets ONE demand covering every stage due now that isn't in a demand
+yet (a new booking's first demand covers every completed slab); earlier unpaid demands show as earlier dues. Customers whose agreement isn't registered (or whose ledger isn't approved) are held
 and listed."""
 
 from datetime import UTC, datetime
@@ -88,12 +88,13 @@ async def _plan(db, project: Project, milestone: ProjectMilestone | None) -> lis
             and (i.milestone or "").strip().lower() in verified
         ]  # a customer who booked after a slab was completed gets it too (marked demanded when sent)
         live = {
-            d.stage_seq: d
+            s: d
             for d in await db.scalars(
                 select(Demand).where(
                     Demand.case_id == case.id, Demand.status != DemandStatus.cancelled
                 )
             )
+            for s in svc.stages_of(d)
         }
         receipts = await svc.receipts_for(db, case.id)
         for i in stages:
@@ -138,7 +139,8 @@ def _view(plan: list[dict]) -> dict:
         "to_send": [brief(r) for r in send],
         "held": [brief(r) for r in held],
         "customers": len(send),
-        "demands": sum(len(r["stages"]) for r in send),
+        "demands": len(send),  # one demand per customer, covering all their stages going out
+        "stages": sum(len(r["stages"]) for r in send),
     }
 
 
@@ -191,16 +193,33 @@ async def send(
             if items[st["seq"]].demanded_on is None:  # booked after the milestone was verified
                 items[st["seq"]].demanded_on = today
         await db.flush()
-        ready = []
-        for st in r["stages"]:
-            d = st["demand"] or await svc.new_demand(
-                db, case, ledger, st["seq"], user, today, milestone_id=m.id if m else None
+        # One demand per customer for everything going out now: reuse a single matching draft, otherwise
+        # replace the separate drafts with one combined demand
+        seqs = [st["seq"] for st in r["stages"]]
+        drafts = list(
+            {id(st["demand"]): st["demand"] for st in r["stages"] if st["demand"]}.values()
+        )
+        if len(drafts) == 1 and svc.stages_of(drafts[0]) == seqs:
+            d = drafts[0]
+        else:
+            for old in drafts:
+                old.status, old.cancel_reason = DemandStatus.cancelled, "Combined into one demand"
+            await db.flush()
+            d = await svc.new_demand(
+                db,
+                case,
+                ledger,
+                seqs[-1],
+                user,
+                today,
+                milestone_id=m.id if m else None,
+                covers=seqs,
             )
-            if d is None:
-                continue
+        ready = []
+        if d is not None:
             # fresh amounts, as on submit
             d.stage_amount, d.previous_dues = svc.amounts(
-                ledger, await svc.receipts_for(db, case.id), d.stage_seq, today
+                ledger, await svc.receipts_for(db, case.id), svc.stages_of(d), today
             )
             d.total_due = d.stage_amount + d.previous_dues
             if d.status in (DemandStatus.draft, DemandStatus.pending_approval):

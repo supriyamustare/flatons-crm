@@ -68,7 +68,10 @@ class Demand(TimestampMixin, Base):
         nullable=False,
         index=True,
     )
-    stage_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    stage_seq: Mapped[int] = mapped_column(Integer, nullable=False)  # the latest stage it covers
+    # Every stage this demand asks for (one letter, one number). A new booking's first demand covers every stage
+    # already due; NULL means just stage_seq (older demands).
+    covers: Mapped[list | None] = mapped_column(JSONB)
     stage_name: Mapped[str] = mapped_column(String(120), nullable=False)
     stage_amount: Mapped[int] = mapped_column(
         BigInteger, nullable=False

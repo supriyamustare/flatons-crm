@@ -19,7 +19,6 @@ from app.models.notification import Notification
 from app.models.payment import Receipt, ReceiptStatus
 from app.models.postsales import PostSalesCase
 from app.models.user import Role, User
-from app.services import payments
 from app.services import postsales as cases
 from app.services.notifications import notify
 
@@ -124,9 +123,9 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
         if case is None or ledger is None:
             continue
         receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == d.case_id)))
-        paid = payments.position(ledger, receipts)["paid_by_stage"].get(d.stage_seq, 0)
-        item = next((i for i in ledger.schedule if i.seq == d.stage_seq), None)
-        unpaid = max(0, (item.amount + item.gst - paid) if item else 0)
+        from app.services.demands import outstanding
+
+        unpaid = outstanding(ledger, receipts, d)
         if unpaid <= 0:
             continue
         who = [case.owner_id] if case.owner_id else crm
