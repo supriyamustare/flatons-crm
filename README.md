@@ -85,6 +85,14 @@ npm run typecheck
 npm test
 ```
 
+## Reports › Flat-wise
+
+**Reports** sits right below Bookings in the left menu. Admin, management, sales managers, the CRM team, finance and auditors see **Flat-wise**; admins and sales managers also get a **Sales** tab (the calls, visits, conversion, campaign and staff reports that were already there); sales executives see only Sales.
+
+Flat-wise lists every flat of every project in tower, floor and flat order, sold or not: type, carpet area, status, the buyer and mobile, booking number and date, channel partner, sales executive, agreement value, total payable, demanded, received, dues, overdue, balance to collect, agreement number and date, KYC, CRM, home loan and possession. Above it are totals and a by-project summary (flats, available, booked, agreement done, sales value, demanded, received, dues, balance). Filter by project, flat status or search.
+
+Money uses the same calculation as Centralize: confirmed receipts only. **Download Excel** gives a Summary sheet plus one sheet per project (filtered and frozen headers); **CSV** gives one table. Each download is recorded in the audit log. API: `GET /api/flat-report?project_id=`, `GET /api/flat-report/export?format=xlsx|csv&project_id=`.
+
 ## Lead edits reach the booking and post-sales
 
 Changing a lead's **name, mobile or email** also updates the same detail on the customer's **booking** and **post-sales customer profile**. The case page, Centralize, demand letters, emails and the customer portal all then use the new value.

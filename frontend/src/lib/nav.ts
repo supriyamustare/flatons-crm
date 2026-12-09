@@ -1,4 +1,4 @@
-import { BadgeIndianRupee, BarChart3, Building2, CalendarCheck, CalendarDays, ClipboardCheck, Columns3, Contact, Handshake, Inbox, IndianRupee, Landmark, LayoutDashboard, LifeBuoy, Mail, MapPin, Megaphone, Phone, PlugZap, UserRound, Users, type LucideIcon } from "lucide-react";
+import { BadgeIndianRupee, BarChart3, Building2, CalendarCheck, CalendarDays, ClipboardCheck, Columns3, Contact, FileBarChart, Handshake, Inbox, IndianRupee, Landmark, LayoutDashboard, LifeBuoy, Mail, MapPin, Megaphone, Phone, PlugZap, UserRound, Users, type LucideIcon } from "lucide-react";
 import type { Role } from "./types";
 import { LEAD_READERS, POSTSALES_ROLES } from "./types";
 
@@ -25,6 +25,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: "/collections", label: "Centralize", icon: IndianRupee, roles: ["admin", "management", "crm_manager", "postsales_exec", "finance", "finance_approver", "auditor"] },
   { to: "/post-sales", label: "Post-sales", icon: ClipboardCheck, roles: POSTSALES_ROLES, mobile: POSTSALES_ROLES.filter((r) => r !== "admin") },
   { to: "/bookings", label: "Bookings", icon: BadgeIndianRupee },
+  { to: "/reports", label: "Reports", icon: FileBarChart, roles: ["admin", "management", "manager", "executive", "crm_manager", "postsales_exec", "finance", "finance_approver", "auditor"] },
   { to: "/calendar", label: "Calendar", icon: CalendarDays, roles: [...POSTSALES_ROLES, "manager", "executive"], mobile: POSTSALES_ROLES.filter((r) => r !== "admin") },
   { to: "/service", label: "Service", icon: LifeBuoy, roles: POSTSALES_ROLES },
   { to: "/mis", label: "MIS", icon: BarChart3, roles: ["admin", "management", "crm_manager", "finance", "finance_approver", "auditor"] },
@@ -36,7 +37,6 @@ export const NAV_ITEMS: NavItem[] = [
   { to: "/channel-partners", label: "Channel partners", icon: Handshake, roles: SALES },
   { to: "/visits", label: "Site visits", icon: MapPin, roles: SALES, mobile: true },
   { to: "/calls", label: "Calls", icon: Phone, roles: SALES },
-  { to: "/reports", label: "Reports", icon: BarChart3, roles: SALES },
   { to: "/marketing", label: "Marketing", icon: Megaphone, roles: ["admin", "manager"] },
   { to: "/connections", label: "Connections", icon: PlugZap, roles: ["admin"] },
   { to: "/users", label: "Users", icon: Users, roles: ["admin"] },

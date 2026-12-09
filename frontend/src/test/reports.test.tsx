@@ -33,7 +33,7 @@ describe("reports", () => {
 
   it("shows campaign costs with N/A for a campaign with no leads, and offers CSV to managers", async () => {
     mockApi(makeUser("manager"), { get: { "/reports/calls": calls, "/reports/campaigns": campaigns } });
-    renderApp("/reports");
+    renderApp("/reports?view=sales");
     await userEvent.click(await screen.findByRole("tab", { name: "Campaigns" }));
     const table = await screen.findByRole("table", { name: "By campaign" });
     const expo = within(table).getByRole("row", { name: /Property expo stall/ });
@@ -53,7 +53,7 @@ describe("reports", () => {
 
   it("explains how figures are calculated", async () => {
     mockApi(makeUser("admin"), { get: { "/reports/calls": calls } });
-    renderApp("/reports");
+    renderApp("/reports?view=sales");
     await userEvent.click(await screen.findByText("How these are calculated"));
     expect(screen.getByText("Calls logged in the period.")).toBeInTheDocument();
   });
