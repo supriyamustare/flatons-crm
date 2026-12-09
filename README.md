@@ -85,6 +85,10 @@ npm run typecheck
 npm test
 ```
 
+## Statement of account leaves out stamp duty and legal charges
+
+The customer pays stamp duty and legal charges directly at registration, so the statement of account (Receipts tab › Statement) leaves them out: they are not listed, and total payable, total outstanding, other charges outstanding and the own-contribution figure are shown without them. Registration and the other charges still appear. The ledger itself is unchanged (see `NOT_ON_STATEMENT` in `frontend/src/pages/postsales/StatementPage.tsx`).
+
 ## Reports › Flat-wise
 
 **Reports** sits right below Bookings in the left menu. Admin, management, sales managers, the CRM team, finance and auditors see **Flat-wise**; admins and sales managers also get a **Sales** tab (the calls, visits, conversion, campaign and staff reports that were already there); sales executives see only Sales.
