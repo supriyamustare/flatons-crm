@@ -152,7 +152,7 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
     for d0 in rows:
         if d0.status in (DemandStatus.issued, DemandStatus.cancelled):
             continue
-        _, miss = await svc.certificates(db, case.booking.project_id, ledger, [d0.stage_seq])
+        _, miss = await svc.certificates(db, case.booking.project_id, ledger, svc.stages_of(d0))
         if miss:
             missing_cert[d0.id] = miss[0]
     from app.models.comms import CommMessage
@@ -191,10 +191,10 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
         if fus
         else {}
     )
+    unpaid_now = svc.unpaid_by_stage(ledger, receipts)
     out = []
     for d in rows:
-        item = next((i for i in ledger.schedule if i.seq == d.stage_seq), None)
-        stage_out = max(0, (item.amount + item.gst - paid.get(d.stage_seq, 0)) if item else 0)
+        stage_out = sum(unpaid_now.get(s, 0) for s in svc.stages_of(d))
         if d.status != DemandStatus.issued:
             pay = "—"
         elif stage_out == 0:
@@ -274,7 +274,7 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
                 ),
             )
         )
-    live = {d.stage_seq for d in rows if d.status != DemandStatus.cancelled}
+    live = {s for d in rows if d.status != DemandStatus.cancelled for s in svc.stages_of(d)}
     creatable = (
         [
             {
@@ -343,13 +343,8 @@ async def create(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Demands need an approved ledger"
         )
-    if await db.scalar(
-        select(Demand.id).where(
-            Demand.case_id == case_id,
-            Demand.stage_seq == body.stage_seq,
-            Demand.status != DemandStatus.cancelled,
-        )
-    ):
+    live = await svc.live_demands(db, case_id)
+    if any(body.stage_seq in svc.stages_of(d) for d in live):
         raise HTTPException(status.HTTP_409_CONFLICT, "This stage already has a demand")
     item = next((i for i in ledger.schedule if i.seq == body.stage_seq), None)
     if item is None or not ledger_svc.is_due(item, today()):
@@ -357,7 +352,11 @@ async def create(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "That stage isn't demanded yet (its milestone hasn't been verified)",
         )
-    await svc.new_demand(db, case, ledger, body.stage_seq, user, today())
+    # earlier stages that are due but not yet in any demand go into this one (one demand, one letter)
+    covers = svc.pending_stages(
+        ledger, await svc.receipts_for(db, case_id), live, today(), body.stage_seq
+    )
+    await svc.new_demand(db, case, ledger, body.stage_seq, user, today(), covers=covers)
     await db.commit()
     return await summary(db, case, user)
 
@@ -379,7 +378,7 @@ async def submit(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
     ledger = await _ledger(db, case_id)
     d.stage_amount, d.previous_dues = svc.amounts(
-        ledger, await svc.receipts_for(db, case_id), d.stage_seq, today()
+        ledger, await svc.receipts_for(db, case_id), svc.stages_of(d), today()
     )
     d.total_due = d.stage_amount + d.previous_dues
     if d.total_due <= 0:
@@ -488,7 +487,7 @@ async def issue(
     if not ok:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, why)
     found, missing = await svc.certificates(
-        db, case.booking.project_id, await _ledger(db, case.id), [d.stage_seq]
+        db, case.booking.project_id, await _ledger(db, case.id), svc.stages_of(d)
     )
     if missing:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, svc.missing_message(missing))
@@ -546,7 +545,7 @@ async def do_issue(
     if d.letter:
         d.letter = {**d.letter, "due_date": d.due_date.isoformat(), "interest": interest}
     for item in ledger.schedule:
-        if item.seq == d.stage_seq:
+        if item.seq in svc.stages_of(d):
             item.due_date = d.due_date
     _log(
         db,
@@ -605,6 +604,7 @@ async def cancel(
             milestone_id=d.milestone_id,
             version=d.version + 1,
             supersedes=d.id,
+            covers=svc.stages_of(d),
         )
         if new:
             details["new_version"] = svc.code(new)
@@ -664,17 +664,7 @@ async def follow_up(
         )
     ledger = await _ledger(db, case_id)
     receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
-    item = next((i for i in ledger.schedule if i.seq == d.stage_seq), None)
-    outstanding = (
-        max(
-            0,
-            item.amount
-            + item.gst
-            - payments.position(ledger, receipts)["paid_by_stage"].get(d.stage_seq, 0),
-        )
-        if item
-        else 0
-    )
+    outstanding = svc.outstanding(ledger, receipts, d)
     if outstanding <= 0:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "This demand is fully paid")
     from app.services import demand_followup as dfu

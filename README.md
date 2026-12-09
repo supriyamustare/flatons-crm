@@ -85,6 +85,16 @@ npm run typecheck
 npm test
 ```
 
+## Demands: one demand for everything due
+
+- **A new booking** made after some slabs are already complete gets **one first demand** (one DMD number, one letter, one email) covering all those slabs, for example "Plinth + 1st Slab + 2nd Slab". It doesn't get a separate demand per slab.
+- **Existing customers:** each new demand is one demand for the new slab. Anything still unpaid from earlier demands (and an unpaid booking amount) is added as **earlier dues**, and the letter's totals include it.
+- **Project › Approve and send demands:** each customer gets one demand covering every stage going out now. Separate drafts made when milestones were verified are replaced by the combined one (marked "Combined into one demand").
+- **When a slab is verified** and a customer has other due slabs not yet in any demand, they go into the same draft.
+- **Only construction slabs are combined.** Booking and date stages stay separate and show as earlier dues when unpaid.
+- **Payments:** a combined demand counts as paid only when all its slabs are paid. Follow-ups, reminders and interest work on the whole demand.
+- **Deploying:** adds migration `4a8d2c6e9f13` (`demands.covers`). Existing demands are unchanged.
+
 ## Customer page sections
 
 The customer page's sections are grouped so they all fit on screen without sideways scrolling: **Customer** (Handover, Customer, KYC, Agreement, Documents), **Payments** (Ledger, Receipts, Demands, Follow-ups, Loan, OCR), **After booking** (Appointments, Service, Possession, After-sales, Cancellation) and **Records** (Communications, History). On phones they are one "Section" dropdown. People see only the sections their role allows.

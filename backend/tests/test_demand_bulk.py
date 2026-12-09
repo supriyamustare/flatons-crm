@@ -135,17 +135,24 @@ async def test_one_click_sends_every_completed_slab_to_every_customer_whatever_t
     # created at verification, but nothing sent yet
     assert await statuses(db, case) == [("1st Slab", "draft"), ("Plinth", "draft")]
     p = (await crm.get(f"/api/projects/{pid}/demands/send-preview")).json()
-    assert p["customers"] == 2 and p["demands"] == 4 and p["held"] == []
+    assert p["customers"] == 2 and p["demands"] == 2 and p["stages"] == 4 and p["held"] == []
     units = {r["unit"]: r["stages"] for r in p["to_send"]}
     assert all(s == ["Plinth", "1st Slab"] for s in units.values())  # floor 11 and floor 15 alike
     r = await crm.post(f"/api/projects/{pid}/demands/send", json={})
     assert r.status_code == 200, r.text
-    assert r.json()["sent"] == 4 and r.json()["message"] == "Sent 4 demands to 2 customers"
+    assert r.json()["sent"] == 2 and r.json()["message"] == "Sent 2 demands to 2 customers"
     for c in (case, other):
-        assert await statuses(db, c) == [("1st Slab", "issued"), ("Plinth", "issued")]
-        ds = list(await db.scalars(select(Demand).where(Demand.case_id == c)))
-        assert all(d.approved_by_id and d.issued_by_id and d.letter for d in ds)
-    # one email per customer: the latest stage's letter, carrying the earlier stage as earlier dues
+        # one demand covering both slabs; the separate drafts are replaced
+        assert await statuses(db, c) == [
+            ("1st Slab", "cancelled"),
+            ("Plinth", "cancelled"),
+            ("Plinth + 1st Slab", "issued"),
+        ]
+        d = await db.scalar(
+            select(Demand).where(Demand.case_id == c, Demand.status == DemandStatus.issued)
+        )
+        assert d.approved_by_id and d.issued_by_id and d.letter and len(d.covers) == 2
+    # one email per customer, with the one demand's letter
     msgs = list(
         await db.scalars(
             select(CommMessage).where(
@@ -154,10 +161,10 @@ async def test_one_click_sends_every_completed_slab_to_every_customer_whatever_t
         )
     )
     assert len(msgs) == 2
-    latest = await db.scalar(
-        select(Demand).where(Demand.case_id == case, Demand.stage_name == "1st Slab")
+    both = await db.scalar(
+        select(Demand).where(Demand.case_id == case, Demand.status == DemandStatus.issued)
     )
-    assert latest.previous_dues > 0
+    assert both.stage_amount > 0 and both.total_due == both.stage_amount + both.previous_dues
     # pressing again sends nothing more
     assert (await crm.post(f"/api/projects/{pid}/demands/send", json={})).json()["sent"] == 0
 
@@ -174,7 +181,7 @@ async def test_customers_without_a_registered_agreement_are_held_and_listed(logi
         and held["stages"] == ["Plinth", "1st Slab"]
     )
     r = (await crm.post(f"/api/projects/{pid}/demands/send", json={})).json()
-    assert r["sent"] == 2
+    assert r["sent"] == 1
     assert await statuses(db, other) == [
         ("1st Slab", "draft"),
         ("Plinth", "draft"),
@@ -226,3 +233,34 @@ async def test_who_can_press_it_and_project_details_needed(login_as, db, case):
         )
         == 0
     )
+
+
+async def test_a_new_booking_gets_one_demand_for_every_completed_slab(login_as, db, case):
+    """Booked after Plinth and 1st Slab were complete: the first demand covers both, as one demand."""
+    pid, other, crm, _ = await setup(db, login_as, case)
+    late = await second_customer(
+        db, login_as, case, floor=16, name="Late Buyer", mobile="9000000003"
+    )
+    await register_agreement(db, late)
+    assert [s for s, _ in await statuses(db, late)] == []  # no demands yet
+    p = (await crm.get(f"/api/projects/{pid}/demands/send-preview")).json()
+    row = next(r for r in p["to_send"] if r["case_id"] == late)
+    assert row["stages"] == ["Plinth", "1st Slab"]
+    await crm.post(f"/api/projects/{pid}/demands/send", json={})
+    assert await statuses(db, late) == [("Plinth + 1st Slab", "issued")]
+    d = await db.scalar(select(Demand).where(Demand.case_id == late))
+    assert len(d.covers) == 2 and d.total_due == d.stage_amount + d.previous_dues
+
+    # the next slab: one demand for it, with anything unpaid from before as earlier dues
+    pm, _ = await login_as(Role.project_manager)
+    m = (await report(pm, pid, name="2nd Slab")).json()
+    await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
+    await upload_certificate(crm, pid, m["id"], "2nd Slab")
+    await crm.post(f"/api/projects/{pid}/demands/send", json={})
+    nxt = await db.scalar(
+        select(Demand).where(Demand.case_id == late, Demand.stage_name == "2nd Slab")
+    )
+    assert nxt.status == DemandStatus.issued and nxt.covers is None
+    assert (
+        nxt.previous_dues == d.total_due
+    )  # everything earlier is still unpaid (both slabs + the booking stage)

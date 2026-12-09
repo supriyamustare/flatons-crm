@@ -122,7 +122,10 @@ async def test_the_letter_and_email_show_the_interest(login_as, db, case):
     m = (await report(pm, pid, name="1st Slab")).json()
     await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
     url = f"/api/post-sales/cases/{case}/demands"
-    d = next(x for x in (await fin.get(url)).json()["demands"] if x["stage_name"] == "1st Slab")
+    # Plinth was never put in a demand here, so it goes into the same one
+    d = next(
+        x for x in (await fin.get(url)).json()["demands"] if x["stage_name"] == "Plinth + 1st Slab"
+    )
     await fin.post(f"{url}/{d['id']}/submit")
     await chk.post(f"{url}/{d['id']}/approve")
     assert (await crm.post(f"{url}/{d['id']}/issue", json={"method": "email"})).status_code == 200

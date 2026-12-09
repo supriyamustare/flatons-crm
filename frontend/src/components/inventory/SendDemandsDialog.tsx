@@ -23,8 +23,7 @@ export function SendDemandsDialog({ projectId, milestone, onClose }: { projectId
     <Modal title={milestone ? `Send demands: ${milestone.name}` : "Approve and send demands"} onClose={onClose}>
       {q.isPending ? <Spinner label="Checking who is due" /> : q.isError ? <Alert>{errorMessage(q.error)}</Alert> : p && (
         <div className="space-y-3 text-sm">
-          <p>{milestone ? <>The <b>{milestone.name}</b> demand</> : <>Every completed milestone’s demand</>} is approved and emailed to every booked customer in this project, whatever floor the flat is on. Each customer gets one letter: the latest stage, with earlier unpaid stages as earlier dues. Each demand is due {""}
-            in the project’s payment period from today.</p>
+          <p>{milestone ? <>The <b>{milestone.name}</b> demand</> : <>Every completed milestone’s demand</>} is approved and emailed to every booked customer in this project, whatever floor the flat is on. Each customer gets <b>one demand</b> covering every stage due now (a new booking’s first demand covers every completed slab), with anything unpaid from earlier demands added as earlier dues. It is due within the project’s payment period from today.</p>
           {p.to_send.length === 0 ? <p className="rounded-lg bg-paper p-3 text-muted">Nothing to send: every completed milestone’s demand has already gone out{p.held.length ? ", or the customers are on hold (below)" : ""}.</p> : (
             <div className="max-h-64 overflow-auto rounded-lg ring-1 ring-line">
               <table className="w-full text-sm"><caption className="sr-only">Demands to send</caption>
