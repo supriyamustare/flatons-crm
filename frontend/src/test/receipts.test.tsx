@@ -117,13 +117,13 @@ describe("receipts tab", () => {
     renderApp("/statement/4");
     const st = await screen.findByRole("article", { name: "Statement of account" });
     expect(st).toHaveTextContent("Anita Desai");
-    // stamp duty (2,25,800) and legal (10,000) are paid directly at registration: not on the statement
-    expect(st).toHaveTextContent("Total payable₹ 33,72,371");
-    expect(st).toHaveTextContent("Total outstanding₹ 33,72,371");
-    expect(st).toHaveTextContent("Other charges outstanding₹ 30,000");
-    expect(st).toHaveTextContent("Registration₹ 30,000");
-    expect(within(st).queryByText("Stamp duty")).not.toBeInTheDocument();
-    expect(within(st).queryByText("Legal charges")).not.toBeInTheDocument();
+    // charges outside the payment plan (stamp duty 2,25,800, registration 30,000, legal 10,000) are not on the statement
+    expect(st).toHaveTextContent("Total payable₹ 33,42,371");
+    expect(st).toHaveTextContent("Total outstanding₹ 33,42,371");
+    expect(st).not.toHaveTextContent("Other charges outstanding");
+    expect(within(st).queryByRole("heading", { name: /Other charges/ })).not.toBeInTheDocument();
+    for (const h of ["Stamp duty", "Legal charges", "₹ 30,000"]) expect(within(st).queryByText(h)).not.toBeInTheDocument();
+    expect(within(st).getAllByRole("row", { name: /Registration/ })).toHaveLength(1);  // the payment-plan stage, not the charge
     expect(st).toHaveTextContent("RCT-00001");
     expect(st).toHaveTextContent("Waiting for confirmation");
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();

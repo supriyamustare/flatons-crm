@@ -85,9 +85,9 @@ npm run typecheck
 npm test
 ```
 
-## Statement of account leaves out stamp duty and legal charges
+## Statement of account covers the payment plan only
 
-The customer pays stamp duty and legal charges directly at registration, so the statement of account (Receipts tab › Statement) leaves them out: they are not listed, and total payable, total outstanding, other charges outstanding and the own-contribution figure are shown without them. Registration and the other charges still appear. The ledger itself is unchanged (see `NOT_ON_STATEMENT` in `frontend/src/pages/postsales/StatementPage.tsx`).
+The statement of account (Receipts tab › Statement) shows only the payment plan: agreement value and GST, stage by stage. Charges outside the plan (stamp duty, registration, legal, furnishing, maintenance deposit and the rest) are not listed and are left out of total payable, total outstanding and the own-contribution figure, because they are settled separately at registration. The ledger itself still holds them.
 
 ## Reports › Flat-wise
 
