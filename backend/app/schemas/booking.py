@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -42,6 +42,89 @@ class CustomerDetails(BaseModel):
             self.bank_name or self.banker_name or self.banker_phone
         ):
             raise ValueError("Bank details only apply to bank payment")
+        return self
+
+
+OWNERSHIP = Literal["individual", "joint", "company", "partnership", "huf", "trust", "other"]
+ENTITIES = ("company", "partnership", "huf", "trust", "other")
+PLAN_TYPES = {
+    "construction_linked": "Construction-linked",
+    "time_linked": "Time-linked",
+    "down_payment": "Down-payment",
+    "subvention": "Subvention",
+    "other": "Other approved plan",
+}
+PARKING_TYPES = {
+    "covered": "Covered",
+    "open": "Open",
+    "stilt": "Stilt",
+    "basement": "Basement",
+    "podium": "Podium",
+    "mechanical": "Mechanical / stack",
+    "none": "No parking",
+}
+PARKING_STATUS = {
+    "allotted": "Allotted",
+    "requested": "Requested",
+    "waitlisted": "Waitlisted",
+    "not_applicable": "Not applicable",
+}
+Pct = Annotated[Decimal, Field(gt=0, le=100, max_digits=5, decimal_places=2)]
+SourceId = Annotated[PlainText, StringConstraints(max_length=60)]
+
+
+class CoApplicantIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[PlainText, StringConstraints(min_length=2, max_length=200)]
+    relation: Annotated[PlainText, StringConstraints(max_length=60)] | None = None
+    mobile: Phone | None = None
+    email: Email | None = None
+    date_of_birth: date | None = None
+    ownership_pct: Pct | None = None
+
+
+class HandoverDetails(BaseModel):
+    """Stage 1 of the post-sales spec: what sales hands over, so post-sales needn't re-enter it."""
+
+    model_config = ConfigDict(extra="forbid")
+    ownership_type: OWNERSHIP | None = None
+    entity_name: Annotated[PlainText, StringConstraints(max_length=200)] | None = None
+    customer_dob: date | None = None
+    primary_share_pct: Pct | None = None
+    co_applicants: Annotated[list[CoApplicantIn], Field(max_length=5)] = []
+    sales_manager_id: int | None = None
+    payment_plan_type: (
+        Literal["construction_linked", "time_linked", "down_payment", "subvention", "other"] | None
+    ) = None
+    payment_plan_note: Annotated[PlainText, StringConstraints(max_length=500)] | None = None
+    parking_type: (
+        Literal["covered", "open", "stilt", "basement", "podium", "mechanical", "none"] | None
+    ) = None
+    parking_status: Literal["allotted", "requested", "waitlisted", "not_applicable"] | None = None
+    discount_amount: Rupees | None = None
+    discount_note: Annotated[PlainText, StringConstraints(max_length=500)] | None = None
+    source_crm_id: SourceId | None = None
+    erp_id: SourceId | None = None
+    accounting_code: SourceId | None = None
+
+    @model_validator(mode="after")
+    def _rules(self) -> "HandoverDetails":
+        if (
+            self.ownership_type in ENTITIES
+            and self.ownership_type != "other"
+            and not (self.entity_name or "").strip()
+        ):
+            raise ValueError("Enter the name of the company, firm, HUF or trust")
+        if self.ownership_type == "joint":
+            shares = [self.primary_share_pct, *(c.ownership_pct for c in self.co_applicants)]
+            if any(x is not None for x in shares) and sum(x or 0 for x in shares) != 100:
+                raise ValueError("Ownership shares must add up to 100%")
+        elif self.ownership_type is not None and self.primary_share_pct is not None:
+            raise ValueError("Ownership shares are only for joint ownership")
+        if self.discount_amount and not (self.discount_note or "").strip():
+            raise ValueError("Say what the discount is and who approved it")
+        if self.customer_dob and self.customer_dob >= date.today():
+            raise ValueError("Check the date of birth")
         return self
 
 
@@ -160,6 +243,8 @@ class BookingOut(BaseModel):
     commitments: str | None = None
     notes: str | None
     sales_exec: UserBrief | None
+    sales_manager: UserBrief | None = None
+    handover: dict[str, Any] = {}  # Stage 1 details, as HandoverDetails plus labels
     recorded_by: UserBrief | None
     customer: CustomerDetails
     created_at: datetime

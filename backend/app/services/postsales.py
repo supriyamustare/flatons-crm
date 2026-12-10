@@ -76,6 +76,8 @@ async def create_for_booking(
             correspondence_address=booking.customer_address,
         )
     )
+    await db.flush()
+    await sync_handover(db, booking, case)
     event(db, case, "created", actor, {"booking_id": booking.id})
     for uid in await db.scalars(
         select(User.id).where(
@@ -93,21 +95,141 @@ async def create_for_booking(
     return case
 
 
-def handover_checklist(case: PostSalesCase, project: Project) -> list[dict]:
-    """What post-sales needs from sales. `required` items must be present before accepting."""
+async def sync_handover(
+    db: AsyncSession, booking: Booking, case: PostSalesCase | None = None
+) -> bool:
+    """Copies the booking's Stage 1 details to the post-sales profile and co-applicants, so post-sales doesn't
+    enter them again. Only until post-sales accepts the handover; after that changes go through a change request.
+    Co-applicants are replaced only while none of them has a KYC document."""
+    case = case or await db.scalar(
+        select(PostSalesCase).where(PostSalesCase.booking_id == booking.id)
+    )
+    if case is None or case.status not in (
+        CaseStatus.handover_pending,
+        CaseStatus.returned_to_sales,
+    ):
+        return False
+    profile = await db.scalar(select(CustomerProfile).where(CustomerProfile.case_id == case.id))
+    if profile is None:
+        return False
+    if booking.ownership_type:
+        profile.ownership_type = OwnershipType(booking.ownership_type)
+    profile.entity_name = (
+        booking.entity_name
+        if booking.ownership_type in [o.value for o in ENTITY_OWNERSHIP]
+        else None
+    )
+    if booking.customer_dob:
+        profile.date_of_birth = booking.customer_dob
+    profile.ownership_pct = booking.primary_share_pct if booking.ownership_type == "joint" else None
+    existing = list(await db.scalars(select(CoApplicant).where(CoApplicant.case_id == case.id)))
+    has_docs = bool(existing) and bool(
+        await db.scalar(
+            select(KycDocument.id)
+            .where(KycDocument.co_applicant_id.in_([c.id for c in existing]))
+            .limit(1)
+        )
+    )
+    if not has_docs:
+        for c in existing:
+            await db.delete(c)
+        for i, c in enumerate(booking.co_applicants or []):
+            db.add(
+                CoApplicant(
+                    case_id=case.id,
+                    name=c["name"],
+                    relation=c.get("relation"),
+                    mobile=c.get("mobile"),
+                    email=c.get("email"),
+                    date_of_birth=datetime.fromisoformat(c["date_of_birth"]).date()
+                    if c.get("date_of_birth")
+                    else None,
+                    ownership_pct=Decimal(str(c["ownership_pct"]))
+                    if c.get("ownership_pct") is not None
+                    else None,
+                    sort_order=i,
+                )
+            )
+    return True
+
+
+BOOKING_DOCS = (
+    ("Booking form", ("booking form",)),
+    ("Application", ("application",)),
+    ("Quotation", ("quotation", "quote")),
+    ("Cost sheet", ("cost sheet",)),
+    ("Payment proof", ("payment proof", "receipt", "cheque", "transfer")),
+)
+
+
+async def booking_doc_names(db: AsyncSession, case: PostSalesCase) -> list[str]:
+    """Type and title of each current document in the case's 01 Booking & Application folder."""
+    from app.models.case_document import CaseDocument, DocCategory
+
+    rows = await db.execute(
+        select(CaseDocument.doc_type, CaseDocument.title).where(
+            CaseDocument.case_id == case.id,
+            CaseDocument.category == DocCategory.booking,
+            CaseDocument.superseded_by_id.is_(None),
+        )
+    )
+    return [f"{t} {title}".casefold() for t, title in rows]
+
+
+def handover_checklist(
+    case: PostSalesCase, project: Project, booking_docs: list[str] | None = None
+) -> list[dict]:
+    """What post-sales needs from sales (Stage 1). `required` items must be present before accepting;
+    the rest are shown so gaps are visible."""
     b = case.booking
     stages = merged(project.cost_sheet, None)["stages"] if project.cost_sheet else []
     plan_ok = bool(project.cost_sheet) and round(sum(float(s["pct"]) for s in stages), 4) == 100
+    joint = b.ownership_type == "joint"
+    co = b.co_applicants or []
+    shares = [b.primary_share_pct, *(c.get("ownership_pct") for c in co)]
+    shares_ok = all(x is not None for x in shares) and sum(Decimal(str(x)) for x in shares) == 100
+    docs = booking_docs or []
+
+    def has(words: tuple[str, ...]) -> bool:
+        return any(w in d for d in docs for w in words)
+
+    joint_items = (
+        [
+            {"item": "Co-applicant(s) for joint ownership", "ok": bool(co), "required": True},
+            {"item": "Ownership shares add up to 100%", "ok": shares_ok, "required": True},
+        ]
+        if joint
+        else []
+    )
     return [
         {"item": "Customer name", "ok": bool(b.customer_name or b.lead.name), "required": True},
         {"item": "Mobile number", "ok": bool(b.customer_mobile or b.lead.mobile), "required": True},
         {"item": "Email", "ok": bool(b.customer_email or b.lead.email), "required": False},
         {"item": "Address", "ok": bool(b.customer_address), "required": False},
+        {"item": "Date of birth", "ok": b.customer_dob is not None, "required": False},
+        {"item": "Ownership type", "ok": b.ownership_type is not None, "required": False},
+        *joint_items,
         {"item": "Unit", "ok": b.unit_id is not None, "required": True},
+        {
+            "item": "Parking (type and allocation)",
+            "ok": bool(b.parking_type and b.parking_status),
+            "required": False,
+        },
         {"item": "Agreed price", "ok": b.agreed_price > 0, "required": True},
         {"item": "Booking amount received", "ok": b.booking_amount > 0, "required": False},
         {"item": "Payment plan (project payment stages)", "ok": plan_ok, "required": True},
+        {"item": "Payment plan type", "ok": b.payment_plan_type is not None, "required": False},
         {"item": "Salesperson", "ok": b.sales_exec_id is not None, "required": False},
+        {"item": "Sales manager", "ok": b.sales_manager_id is not None, "required": False},
+        *(
+            {"item": f"Booking document: {label}", "ok": has(words), "required": False}
+            for label, words in BOOKING_DOCS
+        ),
+        {
+            "item": "Source system IDs (ERP or accounting code)",
+            "ok": bool(b.erp_id or b.accounting_code),
+            "required": False,
+        },
     ]
 
 

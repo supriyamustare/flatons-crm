@@ -5,6 +5,8 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { ArrowLeft, Check, FileText, Plus, Trash2, X } from "lucide-react";
 import { Alert, Badge, Button, ErrorState, Modal, PageHeader, SelectInput, TextArea, TextInput, cx } from "../../components/ui";
 import { useCurrentUser } from "../../hooks/useAuth";
+import { useBooking } from "../../hooks/useBookings";
+import { HandoverSummary } from "../../components/bookings/HandoverDetails";
 import { DOC_LABELS, OWNERSHIP_LABELS, kycFileUrl, useCase, useCaseAction, useOwners } from "../../hooks/usePostSales";
 import type { CaseDetail, KycDocType, OwnershipType, Requirement } from "../../hooks/usePostSales";
 import { errorMessage, formatDateTime } from "../../lib/api";
@@ -125,6 +127,19 @@ function ReasonDialog({ title, label, cta, onClose, onSubmit, busy, error }: { t
   );
 }
 
+/** Stage 1 details as sales recorded them on the booking (ownership, co-applicants, plan, parking, discount, IDs). */
+function FromSales({ bookingId }: { bookingId: number }) {
+  const q = useBooking(bookingId);
+  if (!q.data?.handover) return null;
+  return (
+    <section aria-label="From sales" className="mt-5 border-t border-line pt-4">
+      <h3 className="mb-1 font-semibold">From sales</h3>
+      <p className="mb-3 text-xs text-muted">Recorded on booking {q.data.booking_code}. Ownership, date of birth and co-applicants are already in the customer details; sales can still correct them until you accept.</p>
+      <HandoverSummary b={q.data} />
+    </section>
+  );
+}
+
 function Handover({ c, act }: { c: CaseDetail; act: ReturnType<typeof useCaseAction> }) {
   const me = useCurrentUser();
   const [returning, setReturning] = useState(false);
@@ -151,6 +166,7 @@ function Handover({ c, act }: { c: CaseDetail; act: ReturnType<typeof useCaseAct
         </div>
       )}
       {c.status === "accepted" && <p className="mt-4 text-sm text-muted">Accepted {c.accepted_at ? formatDateTime(c.accepted_at) : ""}.</p>}
+      <FromSales bookingId={c.booking_id} />
       {returning && <ReasonDialog title="Return to sales" label="What does sales need to fix?" cta="Return to sales" busy={act.isPending} error={act.error}
         onClose={() => setReturning(false)} onSubmit={(reason) => act.mutate({ path: `/post-sales/cases/${c.id}/return`, body: { reason } }, { onSuccess: () => setReturning(false) })} />}
     </section>

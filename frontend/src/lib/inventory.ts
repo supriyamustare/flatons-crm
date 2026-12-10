@@ -18,6 +18,7 @@ export interface ProjectFull {
   project_type: ProjectType;
   status: ProjectStatus;
   developer: Developer | null;
+  code?: string | null;
   location: string | null;
   description: string | null;
   commission_pct: string | null;

@@ -1,4 +1,5 @@
 import { PostSalesStatus } from "../components/bookings/PostSalesStatus";
+import { HandoverDetailsSection } from "../components/bookings/HandoverDetails";
 import { AgreementSection } from "../components/bookings/AgreementSection";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
@@ -143,6 +144,7 @@ export function BookingDetailPage() {
           <Row label="Commission received">{formatRupees(b.commission_received)}</Row>
         </Card>
       </div>
+      <HandoverDetailsSection b={b} canEdit={live && (isManager || me.id === b.sales_exec?.id) && ["admin", "manager", "executive"].includes(me.role)} />
       {b.status === "booked" && <AgreementSection booking={b} />}
       <PostSalesStatus bookingId={b.id} salesExecId={b.sales_exec?.id ?? null} />
       {b.commitments && <section className="mt-4 rounded-xl bg-white p-5 ring-1 ring-line"><h2 className="mb-2 font-semibold">Commitments made to the customer</h2><p className="text-sm whitespace-pre-wrap">{b.commitments}</p></section>}

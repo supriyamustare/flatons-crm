@@ -39,6 +39,7 @@ class UnitCounts(BaseModel):
 
 
 class ProjectOut(ProjectBrief):
+    code: str | None = None
     is_active: bool
     project_type: ProjectType
     status: ProjectStatus
@@ -70,6 +71,10 @@ class ProjectCreate(_DeveloperChoice):
     model_config = ConfigDict(extra="forbid")
 
     name: ProjectName
+    code: (
+        Annotated[PlainText, StringConstraints(max_length=20, pattern=r"^[A-Za-z0-9-]{2,20}$")]
+        | None
+    ) = None
     project_type: ProjectType = ProjectType.developer
     status: ProjectStatus = ProjectStatus.under_construction
     location: Annotated[PlainText, StringConstraints(max_length=200)] | None = None
@@ -90,6 +95,10 @@ class ProjectUpdate(_DeveloperChoice):
     model_config = ConfigDict(extra="forbid")
 
     name: ProjectName | None = None
+    code: (
+        Annotated[PlainText, StringConstraints(max_length=20, pattern=r"^[A-Za-z0-9-]{2,20}$")]
+        | None
+    ) = None
     is_active: bool | None = None
     project_type: ProjectType | None = None
     status: ProjectStatus | None = None

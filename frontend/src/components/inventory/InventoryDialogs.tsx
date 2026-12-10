@@ -36,6 +36,8 @@ export function ProjectFormDialog({ project, onClose, onSaved }: {
   const [devChoice, setDevChoice] = useState(project?.developer ? String(project.developer.id) : "");
   const [newDev, setNewDev] = useState("");
   const [status, setStatus] = useState<ProjectStatus>(project?.status ?? "under_construction");
+  const [code, setCode] = useState(project?.code ?? "");
+  const codeOk = code.trim() === "" || /^[A-Za-z0-9-]{2,20}$/.test(code.trim());
   const [location, setLocation] = useState(project?.location ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
   const [commission, setCommission] = useState(project?.commission_pct ? String(Number(project.commission_pct)) : "");
@@ -48,7 +50,7 @@ export function ProjectFormDialog({ project, onClose, onSaved }: {
   function submit(e: FormEvent) {
     e.preventDefault();
     const body = {
-      name: name.trim(), project_type: type, status,
+      name: name.trim(), code: code.trim() ? code.trim().toUpperCase() : null, project_type: type, status,
       location: location.trim() || null, description: description.trim() || null, commission_pct: pct,
       ...(type === "developer" ? (typingNew ? { developer_name: newDev.trim() } : { developer_id: Number(devChoice) }) : {}),
     };
@@ -89,6 +91,8 @@ export function ProjectFormDialog({ project, onClose, onSaved }: {
         <SelectInput label="Status" value={status} onChange={(e) => setStatus(e.target.value as ProjectStatus)}>
           {(Object.keys(PROJECT_STATUS_LABELS) as ProjectStatus[]).map((s) => <option key={s} value={s}>{PROJECT_STATUS_LABELS[s]}</option>)}
         </SelectInput>
+        <TextInput label="Project code (optional)" value={code} onChange={(e) => setCode(e.target.value)} maxLength={20} placeholder="e.g. HAB"
+          hint={codeOk ? "Short code used on documents and reports" : "2–20 letters, numbers or hyphens"} />
         <TextInput label="Location (optional)" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Baner, Pune" maxLength={200} />
         <TextInput label="Flatons commission %" type="number" inputMode="decimal" min={0} max={100} step="0.25" value={commission}
           onChange={(e) => setCommission(e.target.value)} placeholder="e.g. 2"
@@ -101,7 +105,7 @@ export function ProjectFormDialog({ project, onClose, onSaved }: {
             Active (inactive projects are hidden from lead and visit forms)
           </label>
         )}
-        <Actions onCancel={onClose} label={project ? "Save" : "Create project"} loading={m.isPending} disabled={!name.trim() || !devOk || !pctOk} />
+        <Actions onCancel={onClose} label={project ? "Save" : "Create project"} loading={m.isPending} disabled={!name.trim() || !devOk || !pctOk || !codeOk} />
       </form>
     </Modal>
   );
