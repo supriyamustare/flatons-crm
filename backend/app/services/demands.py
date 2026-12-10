@@ -188,7 +188,9 @@ async def apply_milestone(
     """Every live booking in the project: stages for this milestone become demanded today, due after the project's
     payment period (only once the agreement is registered; before that, due when the letter is sent).
     A draft demand is created where the ledger is approved."""
-    due = today + timedelta(days=due_days(project))
+    from app.services import business_calendar as bcal
+
+    due = await bcal.due_from(db, project, today, due_days(project))
     summary = {"cases": 0, "demands": 0, "ledgers_not_approved": 0}
     rows = await db.execute(
         select(PostSalesCase, Ledger)

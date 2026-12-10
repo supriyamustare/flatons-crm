@@ -17,6 +17,7 @@ from app.models.project import Project
 from app.models.user import POSTSALES_ROLES, Role, User
 from app.schemas.common import PlainText
 from app.schemas.user import UserBrief
+from app.services import business_calendar as bcal
 from app.services import demands as svc
 from app.services import receipts as files
 from app.services.audit import log_audit
@@ -355,7 +356,7 @@ async def verify(
     await db.refresh(m)
     return VerifyOut(
         milestone=await _out(db, m, m.name, user),
-        due_date=t + timedelta(days=svc.due_days(project)),
+        due_date=await bcal.due_from(db, project, t, svc.due_days(project)),
         **summary,
     )
 

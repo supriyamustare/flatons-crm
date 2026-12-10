@@ -13,6 +13,7 @@ from app.models.project import Project
 from app.models.user import LEDGER_CHECKERS, LEDGER_MAKERS, LEDGER_VIEWERS, Role, User
 from app.schemas.common import PlainText
 from app.schemas.user import UserBrief
+from app.services import business_calendar as bcal
 from app.services import demand_interest, doc_readiness, payments
 from app.services import demands as svc
 from app.services import ledger as ledger_svc
@@ -517,7 +518,12 @@ async def do_issue(
 
         on = datetime.now(UTC).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
         letter = await demand_doc.for_sending(
-            db, case, d, user.id, on, on + timedelta(days=svc.due_days(case.booking.project))
+            db,
+            case,
+            d,
+            user.id,
+            on,
+            await bcal.due_from(db, case.booking.project, on, svc.due_days(case.booking.project)),
         )
         if letter is not None and not letter.pdf_path:
             raise HTTPException(
@@ -538,7 +544,9 @@ async def do_issue(
     )
     # Due the project's payment period (15 days by default) after it's issued to the customer
     issued_on = datetime.now(UTC).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
-    d.due_date = issued_on + timedelta(days=svc.due_days(case.booking.project))
+    d.due_date = await bcal.due_from(
+        db, case.booking.project, issued_on, svc.due_days(case.booking.project)
+    )  # moved off holidays by the business calendar
     ledger = await _ledger(db, case.id)
     # interest on earlier dues paid late, as on the day it's sent
     interest = await demand_interest.block(db, case, ledger, d.stage_seq, issued_on)

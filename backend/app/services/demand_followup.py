@@ -11,14 +11,7 @@ from app.models.postsales import PostSalesCase
 from app.services import comms
 
 IST = timezone(timedelta(hours=5, minutes=30))
-AUTO_DAYS = (
-    -3,
-    0,
-    1,
-    7,
-    15,
-    30,
-)  # days from the due date: 3 days before, on the day, then overdue 1, 7, 15 and 30 days
+# The days these go out come from the project's reminder schedule (services/reminders.py).
 
 
 class TemplateMissing(Exception):
@@ -70,13 +63,20 @@ async def emit(
     return next((x for x in msgs if x.channel == "email"), None), facts
 
 
-async def auto(db, case: PostSalesCase, d: Demand, outstanding: int, today: date) -> str | None:
+async def auto(
+    db, case: PostSalesCase, d: Demand, outstanding: int, today: date, step: int | None = None
+) -> str | None:
     """The daily job's automatic follow-up for one demand on a timeline day. Returns a note for the staff reminder."""
     if d.issued_at is None:
         return None
     try:
         m, facts = await emit(
-            db, case, d, outstanding, today, f"{d.id}:auto{(today - d.due_date).days}"
+            db,
+            case,
+            d,
+            outstanding,
+            today,
+            f"{d.id}:auto{step if step is not None else (today - d.due_date).days}",
         )
     except TemplateMissing:
         return "Automatic follow-up mails are off until the “Demand follow-up” email template is approved under Communications."

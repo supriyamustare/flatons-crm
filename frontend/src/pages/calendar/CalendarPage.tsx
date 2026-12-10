@@ -5,6 +5,7 @@ import { Badge, Button, ErrorState, SelectInput, cx } from "../../components/ui"
 import { STATUS, fmtTime, useCalendar } from "../../hooks/useAppointments";
 import type { CalItem } from "../../hooks/useAppointments";
 import { errorMessage } from "../../lib/api";
+import { HolidaysPanel, useBusinessCalendar } from "./Holidays";
 
 const ist = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 function monday(d: Date) { const x = new Date(ist(d) + "T00:00:00"); const wd = (x.getDay() + 6) % 7; x.setDate(x.getDate() - wd); return x; }
@@ -35,6 +36,9 @@ export function CalendarPage() {
   const items = (q.data ?? []).filter((i) => !kind || i.kind === kind);
   const byDay = (d: Date) => items.filter((i) => ist(new Date(i.starts_at)) === ist(d));
   const today = ist(new Date());
+  const cal = useBusinessCalendar(start.getFullYear());
+  const holiday = (d: Date) => cal.data?.holidays.find((h) => h.on === ist(d) && !h.project_id)?.name
+    ?? (cal.data && !cal.data.settings.working_days.includes((d.getDay() + 6) % 7) ? "Not a working day" : null);
   const kinds = Array.from(new Map((q.data ?? []).map((i) => [i.kind, i.label.replace(" (sales)", "")])).entries());
   return (
     <div>
@@ -56,11 +60,13 @@ export function CalendarPage() {
           {days.map((d) => { const list = byDay(d); const isToday = ist(d) === today; return (
             <li key={ist(d)} aria-label={d.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })} className={cx("min-h-24 rounded-xl bg-white p-2 ring-1", isToday ? "ring-2 ring-forest-700" : "ring-line", list.length === 0 && "max-md:hidden")}>
               <p className={cx("mb-2 text-xs font-semibold", isToday ? "text-forest-800" : "text-muted")}>{d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}{isToday ? " · Today" : ""}</p>
+              {holiday(d) && <p className="mb-2 rounded bg-gold-100/60 px-2 py-0.5 text-xs text-ink">{holiday(d)}</p>}
               {q.isPending ? <div className="h-12 animate-pulse rounded-lg bg-paper" /> : <div className="space-y-1.5">{list.map((i) => <Item key={i.id} i={i} />)}</div>}
             </li>); })}
         </ol>
       )}
       {q.data && items.length === 0 && <p className="mt-3 text-sm text-muted">Nothing scheduled this week{mine ? " for you" : ""}.</p>}
+      <HolidaysPanel />
     </div>
   );
 }
