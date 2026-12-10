@@ -85,6 +85,23 @@ npm run typecheck
 npm test
 ```
 
+## Malware scanning of uploads
+
+Every uploaded file (documents, KYC, receipts, TDS certificates, photos, evidence, change-request and ticket attachments, floor plans, bank statements) is checked **before it is stored or available to anyone** (spec: document upload step 3), and refused with a plain message if it fails:
+
+- **Built-in checks, always on:** the real file type (PDF, JPG or PNG by content, not name), the EICAR antivirus test file, programs or scripts hidden inside a file (Windows/Linux/Mac programs, PHP, `<script>`), and PDFs with **active content**: JavaScript, launch actions, embedded files or rich media. A genuine document refused for active content can be printed to PDF and uploaded again.
+- **ClamAV, when the server runs it:** each file is streamed to `clamd` and refused if a signature is found.
+
+Server setup for ClamAV (Ubuntu):
+
+```
+sudo apt install clamav-daemon
+sudo systemctl enable --now clamav-freshclam clamav-daemon
+sudo usermod -aG clamav crm          # so the CRM can use clamd's socket
+```
+
+Then in `backend/.env`: `CLAMAV_SOCKET=/var/run/clamav/clamd.ctl` and, once it's running reliably, `MALWARE_SCAN_REQUIRED=true` (uploads are then refused while ClamAV is down rather than going ahead on the built-in checks). Restart the services. **Connections → Upload security** (admin) and `GET /api/health/scanner` show the state. To rescan files already stored: `poetry run python -m app.services.malware` in `backend` (lists anything that fails; nothing is deleted).
+
 ## Business calendar and reminder schedule
 
 **Calendar › Holidays & working days** (admins edit, everyone sees): the working days of the week, business hours, and holidays, for every project or one project only. Holidays and non-working days are marked on the week view. By default every day is a working day and there are no holidays, so nothing changes until it's set up.
