@@ -197,6 +197,14 @@ EVENTS: dict[str, dict] = {
         "subject": "{defect_no}: the repair is complete",
         "email": "Dear {customer},\n\nThe repair for {defect_no} ({description}) is complete and has passed our quality check. Please let us know if you are satisfied.\n\nRef {case_code}.\n{company}",
     },
+    "feedback_request": {
+        "label": "Feedback request (after agreement, complaint closure, inspection, possession)",
+        "fields": ["about"],
+        "channels": ["email", "sms"],
+        "subject": "{project} unit {unit}: how did we do?",
+        "email": "Dear {customer},\n\nThank you for completing your {about} with us. We would value a minute of your time: please rate your experience and tell us anything that is still not right in the customer portal, under My Feedback.\n\nEvery response is read by your CRM team.\n\nRef {case_code}.\n{company}",
+        "sms": "{company}: thank you for your {about} ({project} unit {unit}). Please rate us under My Feedback in the customer portal. Ref {case_code}.",
+    },
     "refund_processed": {
         "label": "Refund processed",
         "fields": ["amount", "paid_on", "utr"],

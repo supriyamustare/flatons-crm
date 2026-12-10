@@ -138,6 +138,10 @@ async def test_covered_defect_workflow_with_dispute(login_as, case):
         and d["closure_reason"] == "Rectified; customer confirmed"
         and len(d["steps"]["customer_history"]) == 2
     )
+    fb = (await pse.get(f"/api/post-sales/cases/{case}/feedback")).json()["items"]
+    assert [(f["event"], f["department"], f["ref"]) for f in fb] == [
+        ("defect_closed", "after_sales", d["number"])
+    ]  # asked once, not after the disputed round
 
 
 async def test_not_covered_needs_evidence_estimate_and_customer_approval(login_as, case):

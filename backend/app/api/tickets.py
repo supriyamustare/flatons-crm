@@ -616,6 +616,18 @@ async def close(tid: int, body: CloseIn, request: Request, user: Agent, db: DbSe
     cases.event(
         db, case, "ticket_closed", user, {"ticket": code(t), "reason": body.closure_reason.value}
     )
+    if body.closure_reason == ClosureReason.resolved:
+        from app.services import feedback
+
+        await feedback.request(
+            db,
+            case,
+            "complaint_closed",
+            code(t),
+            t.team.value,
+            f"request {code(t)}",
+            answer=(t.csat, t.csat_comment) if t.csat else None,
+        )
     _audit(db, user, "closed", t, request, {"reason": body.closure_reason.value})
     await db.commit()
     return await detail(db, t, user)

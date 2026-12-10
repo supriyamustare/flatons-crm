@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select
 
 from app.core.config import get_settings
@@ -737,4 +737,89 @@ async def help_centre(case: MyCase, db: DbSession) -> dict:
                 "a": "Go to My Profile and send a change request; we verify it before updating.",
             },
         ],
+    }
+
+
+class FeedbackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rating: Annotated[int, Field(ge=1, le=5)]
+    comments: Annotated[PlainText, StringConstraints(max_length=2000)] | None = None
+    unresolved: bool = False
+    unresolved_detail: Annotated[PlainText, StringConstraints(max_length=2000)] | None = None
+
+
+def _my_feedback(f) -> dict:
+    from app.models.feedback import EVENTS
+
+    return {
+        "id": f.id,
+        "number": f.number,
+        "about": f.about,
+        "event": EVENTS[f.event],
+        "asked_on": f.requested_at.date(),
+        "answered": f.responded_at is not None,
+        "rating": f.rating,
+        "comments": f.comments,
+        "unresolved": f.unresolved,
+        "unresolved_detail": f.unresolved_detail,
+        "being_reviewed": f.review_status in ("open", "action"),
+    }
+
+
+@router.get("/cases/{case_id}/feedback")
+async def my_feedback(case: MyCase, db: DbSession) -> list[dict]:
+    from app.models.feedback import CustomerFeedback
+
+    rows = await db.scalars(
+        select(CustomerFeedback)
+        .where(CustomerFeedback.case_id == case.id)
+        .order_by(CustomerFeedback.responded_at.is_not(None), CustomerFeedback.id.desc())
+    )
+    return [_my_feedback(f) for f in rows]
+
+
+@router.post("/cases/{case_id}/feedback/{fid}")
+async def give_feedback(
+    fid: int, body: FeedbackIn, case: MyCase, acct: Account, request: Request, db: DbSession
+) -> dict:
+    from app.models.feedback import CustomerFeedback
+    from app.services import feedback as fsvc
+
+    f = await db.get(CustomerFeedback, fid, with_for_update=True)
+    if f is None or f.case_id != case.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    if f.responded_at is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "You've already shared feedback on this. Thank you!"
+        )
+    if body.unresolved and not (body.unresolved_detail or "").strip():
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Tell us what is still not resolved"
+        )
+    await fsvc.respond(
+        db,
+        f,
+        case,
+        rating=body.rating,
+        comments=body.comments,
+        unresolved=body.unresolved,
+        detail=body.unresolved_detail,
+        channel="portal",
+        by=None,
+        by_label=f"Customer ({acct[0].email})",
+    )
+    log_audit(
+        db,
+        action="portal.feedback",
+        entity_type="postsales_case",
+        entity_id=case.id,
+        details={"email": acct[0].email, "number": f.number, "rating": body.rating},
+        request=request,
+    )
+    await db.commit()
+    return {
+        **_my_feedback(f),
+        "message": "Thank you. Your CRM team will look into what is still not right and get back to you."
+        if f.negative
+        else "Thank you for your feedback.",
     }

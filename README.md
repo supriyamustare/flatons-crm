@@ -85,6 +85,24 @@ npm run typecheck
 npm test
 ```
 
+## Customer feedback and satisfaction
+
+The customer is asked for feedback automatically after (spec 3D):
+
+| Event | Department | When |
+|---|---|---|
+| Agreement registration | Legal | Agreement marked registered |
+| Complaint closure | the ticket's team | Ticket closed as resolved (the satisfaction score given when confirming the resolution is used as the answer) |
+| Defect repair | After-sales | Defect closed after the customer accepts the repair |
+| Unit inspection | Projects / site | Inspection recorded with the date it took place |
+| Possession handover | CRM | Handover completed |
+
+Each event is asked about once. The customer gets an email/SMS (event **Feedback request**: drafts are added under Communications and must be approved before anything is sent) and answers on the portal under **My Feedback**: a 1–5 rating, comments, and whether anything is still unresolved. Staff can also ask by hand and record an answer given by phone, in person or by email (case → **After booking › Feedback**).
+
+**Negative feedback** (rated 1–2, or anything unresolved) opens a review: the case's CRM (or a CRM manager) owns it, it's due in 2 days, a task appears in their Follow-ups, and CRM managers are notified. The owner records a **corrective action** with its own owner and due date, and closes the review with what was done; closing completes the task. CRM managers can reassign. Each answer also records how many other complaints the customer raised in the past 180 days.
+
+**Reports › Satisfaction** (admin, management, CRM manager, post-sales executive, auditor): average rating, response rate, negative and unresolved counts, open and overdue reviews and closed actions, by department, project and event, plus the list of open reviews. Migration `a3c13f0e4ed6`.
+
 ## Customer change requests
 
 Post-sales case → **Customer › Change requests**. Every change a customer asks for after booking (spec 3A): mobile, email, address for letters, co-applicants, ownership or purchaser name, nominee, authorised representative, unit or parking, payment plan or commercial terms, document corrections, other.

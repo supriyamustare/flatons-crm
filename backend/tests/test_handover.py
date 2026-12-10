@@ -156,6 +156,10 @@ async def test_inspection_condition_allows_minor_open_snags(login_as, case):
         )
     ).json()
     assert cond(st) is True
+    fb = (await pse.get(f"/api/post-sales/cases/{case}/feedback")).json()["items"]
+    assert [(f["event"], f["department"], f["ref"]) for f in fb] == [
+        ("inspection", "projects", f"INS-{st['file']['inspections'][0]['id']}")
+    ]
     await snag(
         pse,
         case,
@@ -275,6 +279,10 @@ async def test_status_dates_and_completing_the_handover(login_as, db, case):
         )
     ).status_code == 422  # completed: locked
     _ = PostSalesCase
+    fb = (await pse.get(f"/api/post-sales/cases/{case}/feedback")).json()["items"]
+    assert ("possession", "crm") in {
+        (f["event"], f["department"]) for f in fb
+    }  # the customer is asked how it went
 
 
 async def test_registration_details(login_as, db, case):

@@ -29,6 +29,7 @@ from app.api import (
     demand_bulk,
     demand_doc,
     demands,
+    feedback,
     flat_report,
     floor_plans,
     followups,
@@ -150,6 +151,8 @@ app.include_router(onboarding.staff, prefix="/api")
 app.include_router(customer_emails.router, prefix="/api")
 app.include_router(flat_report.router, prefix="/api")
 app.include_router(change_requests.router, prefix="/api")
+app.include_router(feedback.router, prefix="/api")
+app.include_router(feedback.report_router, prefix="/api")
 app.include_router(onboarding.router, prefix="/api")
 app.include_router(receipt_doc.files_router, prefix="/api")
 app.include_router(leads.router, prefix="/api")

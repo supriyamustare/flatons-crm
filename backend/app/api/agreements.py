@@ -548,6 +548,11 @@ async def register(
         request,
         {"registration_no": a.registration_no, "registered_on": a.registered_on.isoformat()},
     )
+    from app.services import feedback
+
+    await feedback.request(
+        db, case, "agreement_registered", f"AGR-{a.id}", "legal", "agreement registration"
+    )
     from app.services import comms
 
     await comms.emit(
