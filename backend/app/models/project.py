@@ -75,6 +75,9 @@ class Project(TimestampMixin, Base):
     status: Mapped[ProjectStatus] = mapped_column(
         _enum(ProjectStatus, "project_status"), nullable=False, server_default="under_construction"
     )
+    code: Mapped[str | None] = mapped_column(
+        String(20), unique=True
+    )  # short project code, e.g. HAB
     location: Mapped[str | None] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
     # Flatons' commission (or brokerage) as a % of the deal value, for estimated revenue

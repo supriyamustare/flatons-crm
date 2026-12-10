@@ -2,6 +2,7 @@
 booked twice, even by two people at the same instant; partial unique indexes back this up."""
 
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,11 +13,16 @@ from app.models.lead import Lead, LeadStatus
 from app.models.project import Project
 from app.models.user import Role, User
 from app.schemas.booking import (
+    ENTITIES,
+    PARKING_STATUS,
+    PARKING_TYPES,
+    PLAN_TYPES,
     BookingEventOut,
     BookingLead,
     BookingOut,
     BookingUnit,
     CustomerDetails,
+    HandoverDetails,
     MissingDetails,
 )
 from app.schemas.channel_partner import PartnerBrief
@@ -107,6 +113,8 @@ async def to_out(db: AsyncSession, b: Booking, with_history: bool = False) -> Bo
         notes=b.notes,
         commitments=b.commitments,
         sales_exec=UserBrief.model_validate(b.sales_exec) if b.sales_exec else None,
+        sales_manager=UserBrief.model_validate(b.sales_manager) if b.sales_manager else None,
+        handover=handover_of(b),
         recorded_by=UserBrief.model_validate(b.recorded_by) if b.recorded_by else None,
         customer=customer_of(b),
         partner=partner_of(b),
@@ -128,6 +136,72 @@ CUSTOMER_FIELDS = (
     "banker_name",
     "banker_phone",
 )
+
+
+HANDOVER_FIELDS = (
+    "ownership_type",
+    "entity_name",
+    "customer_dob",
+    "primary_share_pct",
+    "co_applicants",
+    "sales_manager_id",
+    "payment_plan_type",
+    "payment_plan_note",
+    "parking_type",
+    "parking_status",
+    "discount_amount",
+    "discount_note",
+    "source_crm_id",
+    "erp_id",
+    "accounting_code",
+)
+
+
+def handover_of(b: Booking) -> dict:
+    """Stage 1 details with display labels; source CRM ID defaults to the lead's code."""
+    d = {k: getattr(b, k) for k in HANDOVER_FIELDS}
+    d["co_applicants"] = list(b.co_applicants or [])
+    d["lead_code"] = b.lead.lead_code
+    d["project_code"] = b.project.code
+    d["payment_plan_label"] = PLAN_TYPES.get(b.payment_plan_type or "")
+    d["parking_type_label"] = PARKING_TYPES.get(b.parking_type or "")
+    d["parking_status_label"] = PARKING_STATUS.get(b.parking_status or "")
+    return d
+
+
+async def apply_handover(db: AsyncSession, b: Booking, details: HandoverDetails) -> dict:
+    """Saves Stage 1 details; returns what changed. Co-applicants are replaced as a whole."""
+    data = details.model_dump(mode="json")
+    if details.sales_manager_id is not None:
+        mgr = await db.get(User, details.sales_manager_id)
+        if mgr is None or not mgr.is_active or mgr.role not in (Role.manager, Role.admin):
+            raise BookingRuleError("The sales manager must be an active sales manager or admin")
+    if (
+        details.ownership_type not in ("joint", None)
+        and details.co_applicants
+        and details.ownership_type in ENTITIES
+    ):
+        raise BookingRuleError(
+            "A company, firm, HUF or trust has no co-applicants: add its signatory instead"
+        )
+    if details.ownership_type != "joint":
+        data["primary_share_pct"] = None
+    if details.ownership_type not in ENTITIES:
+        data["entity_name"] = None
+    changed = {}
+    for k in HANDOVER_FIELDS:
+        v = data[k]
+        if isinstance(v, str):
+            v = v.strip() or None
+        if k == "primary_share_pct" and v is not None:
+            v = Decimal(str(v))
+        if k == "customer_dob" and v is not None:
+            v = date.fromisoformat(v)
+        old = getattr(b, k)
+        if (old or None) != (v or None) and not (k == "co_applicants" and (old or []) == (v or [])):
+            changed[k] = {"from": str(old), "to": str(v)}
+            setattr(b, k, v if k != "co_applicants" else (v or []))
+    return changed
 
 
 def partner_of(b: Booking) -> PartnerBrief | None:

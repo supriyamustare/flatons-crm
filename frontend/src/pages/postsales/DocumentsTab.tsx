@@ -8,6 +8,8 @@ import type { CaseDoc, Folder } from "../../hooks/useCaseDocs";
 import { errorMessage, formatDateTime } from "../../lib/api";
 
 const kb = (n: number) => (n > 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+/** The booking documents the handover checklist looks for (Stage 1). */
+const BOOKING_DOC_TYPES = ["Booking form", "Application", "Quotation", "Cost sheet", "Payment proof"];
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 function UploadDialog({ caseId, category, label, replacing, onClose }: { caseId: number; category: string; label: string; replacing?: CaseDoc; onClose: () => void }) {
@@ -30,7 +32,9 @@ function UploadDialog({ caseId, category, label, replacing, onClose }: { caseId:
         {act.isError && <Alert>{errorMessage(act.error)}</Alert>}
         {replacing && <TextArea label="Reason for the new version" value={f.version_reason} onChange={set("version_reason")} rows={2} maxLength={500} autoFocus />}
         <div className="grid grid-cols-2 gap-3">
-          <TextInput label="Document type" value={f.doc_type} onChange={set("doc_type")} maxLength={120} placeholder="e.g. Allotment letter" />
+          <TextInput label="Document type" value={f.doc_type} onChange={set("doc_type")} maxLength={120} placeholder={category === "booking" ? "e.g. Booking form" : "e.g. Allotment letter"}
+            list={category === "booking" ? "booking-doc-types" : undefined} />
+          {category === "booking" && <datalist id="booking-doc-types">{BOOKING_DOC_TYPES.map((t) => <option key={t} value={t} />)}</datalist>}
           <TextInput label="Title" value={f.title} onChange={set("title")} maxLength={200} />
           <TextInput label="Document number (optional)" value={f.doc_number} onChange={set("doc_number")} maxLength={80} />
           <TextInput label="Document date (optional)" type="date" value={f.doc_date} max={today()} onChange={set("doc_date")} />

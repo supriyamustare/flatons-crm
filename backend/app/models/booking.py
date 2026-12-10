@@ -1,5 +1,6 @@
 import enum
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -11,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Numeric,
     String,
     Text,
     func,
@@ -126,6 +128,29 @@ class Booking(TimestampMixin, Base):
     bank_name: Mapped[str | None] = mapped_column(String(150))
     banker_name: Mapped[str | None] = mapped_column(String(150))  # contact person at the bank
     banker_phone: Mapped[str | None] = mapped_column(String(20))
+    # Stage 1 handover details (spec): who owns it, who sold it, the plan, parking, discount and source systems.
+    # Copied to the post-sales profile and co-applicants when the case is created, and until post-sales accepts it.
+    ownership_type: Mapped[str | None] = mapped_column(
+        String(20)
+    )  # individual, joint, company, partnership, huf, trust, other
+    entity_name: Mapped[str | None] = mapped_column(String(200))
+    customer_dob: Mapped[date | None] = mapped_column(Date)
+    primary_share_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    co_applicants: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default="[]", default=list
+    )
+    sales_manager_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    payment_plan_type: Mapped[str | None] = mapped_column(String(30))
+    payment_plan_note: Mapped[str | None] = mapped_column(String(500))
+    parking_type: Mapped[str | None] = mapped_column(String(20))
+    parking_status: Mapped[str | None] = mapped_column(String(20))
+    discount_amount: Mapped[int | None] = mapped_column(BigInteger)
+    discount_note: Mapped[str | None] = mapped_column(String(500))
+    source_crm_id: Mapped[str | None] = mapped_column(String(60))
+    erp_id: Mapped[str | None] = mapped_column(String(60))
+    accounting_code: Mapped[str | None] = mapped_column(String(60))
     sales_exec_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="SET NULL")
     )
@@ -142,6 +167,9 @@ class Booking(TimestampMixin, Base):
     unit: Mapped[Unit] = relationship(lazy="selectin")
     project: Mapped[Project] = relationship(lazy="selectin")
     sales_exec: Mapped[User | None] = relationship(foreign_keys=[sales_exec_id], lazy="selectin")
+    sales_manager: Mapped[User | None] = relationship(
+        foreign_keys=[sales_manager_id], lazy="selectin"
+    )
     recorded_by: Mapped[User | None] = relationship(foreign_keys=[recorded_by_id], lazy="selectin")
 
 

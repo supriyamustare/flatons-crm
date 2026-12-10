@@ -7,6 +7,19 @@ export interface CustomerDetails {
   customer_name: string | null; applicant_name: string | null; customer_mobile: string | null; customer_email: string | null;
   customer_address: string | null; payment_preference: PaymentPreference | null; bank_name: string | null; banker_name: string | null; banker_phone: string | null;
 }
+export type Ownership = "individual" | "joint" | "company" | "partnership" | "huf" | "trust" | "other";
+export interface CoApplicantInfo { name: string; relation?: string | null; mobile?: string | null; email?: string | null; date_of_birth?: string | null; ownership_pct?: string | null }
+/** Stage 1 handover details (what sales hands to post-sales). */
+export interface HandoverInfo {
+  ownership_type: Ownership | null; entity_name: string | null; customer_dob: string | null; primary_share_pct: string | null; co_applicants: CoApplicantInfo[];
+  sales_manager_id: number | null; payment_plan_type: string | null; payment_plan_note: string | null; parking_type: string | null; parking_status: string | null;
+  discount_amount: number | null; discount_note: string | null; source_crm_id: string | null; erp_id: string | null; accounting_code: string | null;
+  lead_code: string; project_code: string | null; payment_plan_label: string | null; parking_type_label: string | null; parking_status_label: string | null;
+}
+export const OWNERSHIP_LABELS: Record<Ownership, string> = { individual: "Individual", joint: "Joint", company: "Company", partnership: "Partnership firm / LLP", huf: "HUF", trust: "Trust", other: "Other permitted entity" };
+export const PLAN_LABELS: Record<string, string> = { construction_linked: "Construction-linked", time_linked: "Time-linked", down_payment: "Down-payment", subvention: "Subvention", other: "Other approved plan" };
+export const PARKING_TYPE_LABELS: Record<string, string> = { covered: "Covered", open: "Open", stilt: "Stilt", basement: "Basement", podium: "Podium", mechanical: "Mechanical / stack", none: "No parking" };
+export const PARKING_STATUS_LABELS: Record<string, string> = { allotted: "Allotted", requested: "Requested", waitlisted: "Waitlisted", not_applicable: "Not applicable" };
 export type PaymentMode = "cheque" | "bank_transfer" | "upi" | "card" | "cash" | "other";
 
 export interface Booking {
@@ -19,6 +32,7 @@ export interface Booking {
   payment_mode: PaymentMode | null; payment_reference: string | null; channel_partner: string | null;
   commission_pct: string | null; commission_expected: number | null; commission_received: number; notes: string | null; commitments?: string | null;
   sales_exec: UserBrief | null; recorded_by: UserBrief | null; customer: CustomerDetails;
+  sales_manager?: UserBrief | null; handover?: HandoverInfo;
   partner?: { id: number; name: string; company_name: string | null } | null; created_at: string;
   cancelled_at: string | null; cancellation_reason: string | null;
   history: { at: string; action: string; actor: UserBrief | null; details: Record<string, unknown> | null }[];

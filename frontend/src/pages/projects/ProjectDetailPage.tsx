@@ -56,7 +56,7 @@ export function ProjectDetailPage() {
       <Link to="/projects" className="mb-3 inline-flex items-center gap-1.5 text-sm text-forest-800"><ArrowLeft className="size-4" aria-hidden />All projects</Link>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl text-forest-900">{p.name}</h1>
+          <h1 className="font-display text-3xl text-forest-900">{p.name}{p.code && <span className="ml-2 align-middle rounded bg-paper px-2 py-0.5 font-sans text-sm text-muted ring-1 ring-line">{p.code}</span>}</h1>
           <p className="mt-1 text-sm text-muted">
             {p.developer?.name ?? "Resale"} · {PROJECT_STATUS_LABELS[p.status]}{p.location ? ` · ${p.location}` : ""}
           </p>

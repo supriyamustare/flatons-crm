@@ -226,10 +226,13 @@ async def upload(
 ) -> FolderOut:
     """Upload a document (or a new version of one, with a reason). It goes for review before it counts as approved."""
     case = await _case(db, case_id)
-    if case.status != CaseStatus.accepted:
+    # Booking documents (booking form, application, quotation, cost sheet, payment proof) are part of the
+    # handover itself, so they can be added while it's pending; everything else once it's accepted.
+    pending = case.status in (CaseStatus.handover_pending, CaseStatus.returned_to_sales)
+    if case.status != CaseStatus.accepted and not (pending and category == DocCategory.booking):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Documents are added once the handover is accepted",
+            "Only booking documents can be added before the handover is accepted",
         )
     if user.role not in rules.UPLOAD[category]:
         raise HTTPException(

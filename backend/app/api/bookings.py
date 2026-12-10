@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
 
 from app.core.deps import DbSession, require_role
 from app.models.booking import Booking, BookingStatus
@@ -19,7 +20,9 @@ from app.schemas.booking import (
     BookingTotals,
     BookingUpdate,
     CustomerDetails,
+    HandoverDetails,
 )
+from app.schemas.user import UserBrief
 from app.services import bookings as svc
 from app.services import leads as lead_svc
 from app.services.audit import log_audit
@@ -177,6 +180,17 @@ async def export(
             "Cache-Control": "private, no-store",
         },
     )
+
+
+@router.get("/sales-managers", response_model=list[UserBrief])
+async def sales_managers(_: Sales, db: DbSession) -> list[UserBrief]:
+    """Who can be named as the booking's sales manager: active sales managers and admins."""
+    rows = await db.scalars(
+        select(User)
+        .where(User.is_active.is_(True), User.role.in_([Role.manager, Role.admin]))
+        .order_by(User.full_name)
+    )
+    return [UserBrief.model_validate(u) for u in rows]
 
 
 @router.get("/{booking_id}", response_model=BookingOut)
@@ -344,6 +358,46 @@ async def update_customer(
         log_audit(
             db,
             action="booking.customer",
+            entity_type="booking",
+            entity_id=b.id,
+            actor=user,
+            details=changed,
+            request=request,
+        )
+    await db.commit()
+    await db.refresh(b)
+    return await svc.to_out(db, b, with_history=True)
+
+
+@router.patch("/{booking_id}/handover-details", response_model=BookingOut)
+async def update_handover_details(
+    booking_id: int, body: HandoverDetails, request: Request, user: Sales, db: DbSession
+) -> BookingOut:
+    """Stage 1 details (ownership, co-applicants, sales manager, plan, parking, discount, source IDs):
+    managers, admins, or whoever handled the booking. Until post-sales accepts the handover, they are
+    copied to the post-sales profile and co-applicants as well."""
+    b = await _booking(db, user, booking_id)
+    if user.role not in lead_svc.MANAGERS and b.sales_exec_id != user.id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Only managers or the person handling this booking can change this",
+        )
+    if b.status != BookingStatus.booked:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Cancelled bookings can't be edited"
+        )
+    try:
+        changed = await svc.apply_handover(db, b, body)
+    except svc.BookingRuleError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    if changed:
+        from app.services import postsales as ps
+
+        await ps.sync_handover(db, b)
+        svc.event(db, b, "handover_details_updated", user, changed)
+        log_audit(
+            db,
+            action="booking.handover_details",
             entity_type="booking",
             entity_id=b.id,
             actor=user,

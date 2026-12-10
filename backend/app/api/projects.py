@@ -114,15 +114,25 @@ async def list_projects(
     ]
 
 
+async def _code_free(db, code: str | None, exclude_id: int | None = None) -> None:
+    if code and await db.scalar(
+        select(Project.id).where(Project.code == code, Project.id != (exclude_id or 0))
+    ):
+        raise _conflict(f"Another project already uses the code {code}")
+
+
 @router.post("/projects", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
 async def create_project(
     body: ProjectCreate, request: Request, admin: Admin, db: DbSession
 ) -> Project:
     if await _name_taken(db, Project, body.name):
         raise _conflict("A project with this name already exists")
+    code = body.code.strip().upper() if body.code else None
+    await _code_free(db, code)
     developer = await _resolve_developer(db, body.developer_id, body.developer_name)
     project = Project(
         name=body.name,
+        code=code,
         project_type=body.project_type,
         status=body.status,
         developer_id=developer.id if developer else None,
@@ -161,6 +171,9 @@ async def update_project(
         if await _name_taken(db, Project, changes["name"], exclude_id=project.id):
             raise _conflict("A project with this name already exists")
 
+    if "code" in changes:
+        changes["code"] = changes["code"].strip().upper() if changes["code"] else None
+        await _code_free(db, changes["code"], exclude_id=project.id)
     new_type = changes.get("project_type", project.project_type)
     if "developer_id" in changes or "developer_name" in changes or "project_type" in changes:
         dev = await _resolve_developer(
@@ -176,7 +189,8 @@ async def update_project(
                 raise _unprocessable("A developer project needs its developer")
             project.developer_id = dev_id
         project.project_type = new_type
-    for field in ("name", "is_active", "status", "location", "description", "commission_pct"):
+    fields = ("name", "code", "is_active", "status", "location", "description", "commission_pct")
+    for field in fields:
         if field in changes:
             setattr(project, field, changes[field])
 

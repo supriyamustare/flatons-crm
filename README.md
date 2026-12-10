@@ -85,6 +85,21 @@ npm run typecheck
 npm test
 ```
 
+## Stage 1: sales handover details
+
+The booking page has a **Handover details** section (managers, admins, or the salesperson who handled the booking) for what the post-sales spec's Stage 1 asks sales to hand over:
+
+- **Ownership**: individual, joint, company, partnership/LLP, HUF, trust or other entity (with its name); the primary applicant's date of birth; up to five **co-applicants** with relation, mobile, email, date of birth and, for joint ownership, their share (shares must add up to 100%).
+- **Sales manager** (an active sales manager or admin), alongside the salesperson and channel partner already recorded.
+- **Payment plan type**: construction-linked, time-linked, down-payment, subvention or other, with a note.
+- **Parking** type (covered, open, stilt, basement, podium, mechanical, none) and allocation status; the slot number stays on the flat.
+- **Approved discount** with what it is and who approved it.
+- **Source systems**: original sales CRM ID (the lead ID by default), ERP ID and accounting customer code.
+
+Projects have an optional **project code** (Projects → Edit), unique and shown next to the name.
+
+Until post-sales accepts the handover, these details are copied to the case's customer profile and co-applicants, so post-sales doesn't re-enter them (co-applicants are replaced only while none has a KYC document). After acceptance, changes go through a change request. The case's **Handover** tab shows a **From sales** summary, and its checklist now also lists date of birth, ownership type, parking, payment plan type, sales manager, source IDs and the five booking documents (booking form, application, quotation, cost sheet, payment proof). These are shown as gaps but don't block acceptance; for **joint ownership**, at least one co-applicant and shares totalling 100% are required before accepting. Booking documents can be uploaded to **01 Booking & Application** while the handover is pending (other folders wait for acceptance). Migration `e00650aa7b8b`.
+
 ## Customer feedback and satisfaction
 
 The customer is asked for feedback automatically after (spec 3D):

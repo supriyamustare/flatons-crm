@@ -128,7 +128,7 @@ async def _detail(db: DbSession, case: PostSalesCase, user: User) -> CaseDetail:
         returned_reason=case.returned_reason,
         clarification_reason=case.clarification_reason,
         accepted_at=case.accepted_at,
-        handover=svc.handover_checklist(case, project),
+        handover=svc.handover_checklist(case, project, await svc.booking_doc_names(db, case)),
         profile=ProfileOut.model_validate(profile) if profile else None,
         co_applicants=[CoApplicantOut.model_validate(c) for c in co],
         requirements=[Requirement(**r) for r in reqs],
@@ -252,7 +252,9 @@ async def accept(case_id: int, request: Request, user: Editor, db: DbSession) ->
         raise _http("Only a pending handover can be accepted")
     project = await db.get(Project, case.booking.project_id)
     missing = [
-        c["item"] for c in svc.handover_checklist(case, project) if c["required"] and not c["ok"]
+        c["item"]
+        for c in svc.handover_checklist(case, project, await svc.booking_doc_names(db, case))
+        if c["required"] and not c["ok"]
     ]
     if missing:
         raise _http(f"Can't accept yet; missing: {', '.join(missing)}. Return it to sales instead.")
