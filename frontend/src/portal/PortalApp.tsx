@@ -177,9 +177,9 @@ function Notifications() {
 }
 
 function Profile() {
-  const q = useCaseData("profile"); const { caseId } = useParams();
+  const q = useCaseData("profile"); const { caseId } = useParams(); const mine = useCaseData("profile/change-requests");
   const [f, setF] = useState({ field: "mobile", new_value: "", note: "" }); const [done, setDone] = useState<string | null>(null);
-  const send = useMutation({ mutationFn: async () => (await papi.post(`/cases/${caseId}/profile/change-request`, { ...f, note: f.note || null })).data, onSuccess: (d) => { setDone(`${d.message} Reference ${d.request_no}.`); setF({ field: "mobile", new_value: "", note: "" }); } });
+  const send = useMutation({ mutationFn: async () => (await papi.post(`/cases/${caseId}/profile/change-request`, { ...f, note: f.note || null })).data, onSuccess: (d) => { setDone(`${d.message} Reference ${d.request_no}.`); setF({ field: "mobile", new_value: "", note: "" }); void mine.refetch(); } });
   if (!q.data) return <Loading q={q} />;
   const p = q.data;
   return <><h1 className="font-display text-2xl text-forest-900">My Profile</h1>
@@ -194,7 +194,11 @@ function Profile() {
         <TextInput label="New details" value={f.new_value} onChange={(e) => setF({ ...f, new_value: e.target.value })} maxLength={500} />
         <TextArea label="Note (optional)" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} rows={2} maxLength={1000} />
         <Button type="submit" loading={send.isPending} disabled={f.new_value.trim().length < 2}>Send request</Button>
-      </form></Card></>;
+      </form></Card>
+    {(mine.data?.length ?? 0) > 0 && <Card title="Your change requests"><ul className="divide-y divide-line text-sm">{mine.data.map((r: Any) => (
+      <li key={r.number} className="py-2"><p className="font-medium">{r.number} · {r.what} · <span className="text-forest-800">{r.status}</span></p>
+        <p className="text-xs text-muted">Requested {fdate(r.requested_on)}{r.effective_date ? ` · effective ${fdate(r.effective_date)}` : ""}</p>
+        <p className="text-xs">{r.new_value}</p>{r.note && <p className="text-xs text-danger">{r.note}</p>}</li>))}</ul></Card>}</>;
 }
 
 function Help() {

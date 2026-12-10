@@ -21,7 +21,6 @@ from app.models.inventory import Building, Floor
 from app.models.portal import CustomerAccount, PortalCode, PortalSession
 from app.models.postsales import CoApplicant, CustomerProfile, KycDocument, PostSalesCase
 from app.models.project_update import ProjectUpdate, ProjectUpdatePhoto, UpdateStatus
-from app.models.ticket import Priority, Team, Ticket, TicketCategory, TicketEvent
 from app.models.user import Role, User
 from app.schemas.common import PlainText
 from app.services import case_documents as doc_svc
@@ -612,41 +611,44 @@ async def profile(case: MyCase, db: DbSession) -> dict:
     }
 
 
+PORTAL_KIND = {
+    "mobile": "mobile",
+    "email": "email",
+    "correspondence_address": "correspondence_address",
+    "name": "ownership",
+    "contact_preferences": "other",
+    "other": "other",
+}
+
+
 @router.post("/cases/{case_id}/profile/change-request", status_code=status.HTTP_201_CREATED)
 async def change_request(
     body: ChangeIn, case: MyCase, acct: Account, request: Request, db: DbSession
 ) -> dict:
-    """A profile change is never applied directly: it becomes a request for the CRM team to verify."""
-    cfg = await ticket_svc.get_settings(db)
-    t = Ticket(
-        case_id=case.id,
-        category=TicketCategory.kyc,
-        subcategory="Profile change request",
-        title=f"Profile change: {body.field.replace('_', ' ')}",
-        description=f"Requested change to {body.field.replace('_', ' ')}: {body.new_value}"
-        + (f"\nNote: {body.note}" if body.note else ""),
-        channel="portal",
-        priority=Priority.normal,
-        team=Team(cfg["categories"]["kyc"]["team"]),
-        events=[],
+    """A profile change is never applied directly: it becomes a change request that the CRM team verifies,
+    a manager approves, and only then is it applied (see api/change_requests.py)."""
+    from app.api.change_requests import create
+
+    value = (
+        f"How we contact you: {body.new_value}"
+        if body.field == "contact_preferences"
+        else body.new_value
     )
-    ticket_svc.set_targets(t, ticket_svc.now(), cfg)
-    db.add(t)
-    await db.flush()
-    t.events.append(
-        TicketEvent(
-            kind="raised",
-            internal=False,
-            text_=t.description,
-            data={"channel": "portal", "by_customer": acct[0].email},
-        )
+    cr = await create(
+        db,
+        case,
+        PORTAL_KIND[body.field],
+        value,
+        body.note,
+        user=None,
+        customer=acct[0].email,
     )
     log_audit(
         db,
         action="portal.change_requested",
-        entity_type="ticket",
-        entity_id=t.id,
-        details={"email": acct[0].email, "field": body.field},
+        entity_type="postsales_case",
+        entity_id=case.id,
+        details={"email": acct[0].email, "field": body.field, "number": cr.number},
         request=request,
     )
     from app.services.notifications import notify
@@ -665,14 +667,37 @@ async def change_request(
             user_id=uid,
             type="portal_change_request",
             title=f"Portal change request: {(case.booking.customer_name or case.booking.lead.name)}",
-            body=t.title,
-            link=f"/service/{t.id}",
+            body=f"{cr.number}: {body.field.replace('_', ' ')}",
+            link=f"/post-sales/{case.id}?tab=changes",
         )
     await db.commit()
     return {
-        "request_no": f"TKT-{t.id:05d}",
+        "request_no": cr.number,
         "message": "Thank you. Your relationship executive will verify the change and update your details.",
     }
+
+
+@router.get("/cases/{case_id}/profile/change-requests")
+async def my_change_requests(case: MyCase, db: DbSession) -> list[dict]:
+    from app.models.change_request import KINDS, STATUSES, ChangeRequest
+
+    rows = await db.scalars(
+        select(ChangeRequest)
+        .where(ChangeRequest.case_id == case.id)
+        .order_by(ChangeRequest.id.desc())
+    )
+    return [
+        {
+            "number": cr.number,
+            "what": KINDS.get(cr.kind, cr.kind),
+            "new_value": cr.new_value,
+            "status": STATUSES[cr.status],
+            "requested_on": cr.created_at.date(),
+            "effective_date": cr.effective_date,
+            "note": cr.decision_note if cr.status == "rejected" else None,
+        }
+        for cr in rows
+    ]
 
 
 @router.get("/cases/{case_id}/help")

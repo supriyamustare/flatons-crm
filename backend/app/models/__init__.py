@@ -12,6 +12,7 @@ from app.models.booking import Booking, BookingEvent, BookingStatus, PaymentMode
 from app.models.call import CONNECTED_OUTCOMES, CallDirection, CallLog, CallOutcome
 from app.models.cancellation import Cancellation
 from app.models.case_document import Approval, CaseDocument, DocCategory, Verification, Visibility
+from app.models.change_request import ChangeRequest
 from app.models.channel_partner import ChannelPartner
 from app.models.comms import CommMessage, CommTemplate
 from app.models.demand import Demand, DemandStatus, IssueMethod
@@ -107,6 +108,7 @@ __all__ = [
     "BankStatement",
     "BankTransaction",
     "TdsCredit",
+    "ChangeRequest",
     "OnboardingCode",
     "OnboardingInvite",
     "Adjustment",

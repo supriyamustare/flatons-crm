@@ -19,6 +19,7 @@ from app.api import (
     calls,
     cancellations,
     case_documents,
+    change_requests,
     channel_partners,
     collections,
     comms,
@@ -148,6 +149,7 @@ app.include_router(portal_self.router, prefix="/api")
 app.include_router(onboarding.staff, prefix="/api")
 app.include_router(customer_emails.router, prefix="/api")
 app.include_router(flat_report.router, prefix="/api")
+app.include_router(change_requests.router, prefix="/api")
 app.include_router(onboarding.router, prefix="/api")
 app.include_router(receipt_doc.files_router, prefix="/api")
 app.include_router(leads.router, prefix="/api")

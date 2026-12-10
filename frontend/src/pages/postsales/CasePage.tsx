@@ -28,13 +28,14 @@ import { AfterSalesTab } from "./AfterSalesTab";
 import { OnboardingLinkPanel } from "./OnboardingLinkPanel";
 import { CustomerEmailsPanel } from "./CustomerEmailsPanel";
 import { CommunicationsTab } from "./CommunicationsTab";
+import { CHANGE_REQUEST_VIEWERS, ChangeRequestsTab } from "./ChangeRequestsTab";
 
-type Tab = "handover" | "customer" | "kyc" | "ledger" | "receipts" | "demands" | "followups" | "documents" | "agreement" | "ocr" | "loan" | "appointments" | "service" | "possession" | "aftersales" | "cancellation" | "communications" | "history";
-const ALL_TABS: Tab[] = ["handover", "customer", "kyc", "ledger", "receipts", "demands", "followups", "documents", "agreement", "ocr", "loan", "appointments", "service", "possession", "aftersales", "cancellation", "communications", "history"];
+type Tab = "handover" | "customer" | "changes" | "kyc" | "ledger" | "receipts" | "demands" | "followups" | "documents" | "agreement" | "ocr" | "loan" | "appointments" | "service" | "possession" | "aftersales" | "cancellation" | "communications" | "history";
+const ALL_TABS: Tab[] = ["handover", "customer", "changes", "kyc", "ledger", "receipts", "demands", "followups", "documents", "agreement", "ocr", "loan", "appointments", "service", "possession", "aftersales", "cancellation", "communications", "history"];
 const MONEY_TABS: Tab[] = ["ledger", "receipts", "demands", "followups", "loan"];
 /** The case's sections, grouped so they all fit on screen without sideways scrolling. */
 const TAB_GROUPS: { label: string; tabs: [Tab, string][] }[] = [
-  { label: "Customer", tabs: [["handover", "Handover"], ["customer", "Customer"], ["kyc", "KYC"], ["agreement", "Agreement"], ["documents", "Documents"]] },
+  { label: "Customer", tabs: [["handover", "Handover"], ["customer", "Customer"], ["changes", "Change requests"], ["kyc", "KYC"], ["agreement", "Agreement"], ["documents", "Documents"]] },
   { label: "Payments", tabs: [["ledger", "Ledger"], ["receipts", "Receipts"], ["demands", "Demands"], ["followups", "Follow-ups"], ["loan", "Loan"], ["ocr", "OCR"]] },
   { label: "After booking", tabs: [["appointments", "Appointments"], ["service", "Service"], ["possession", "Possession"], ["aftersales", "After-sales"], ["cancellation", "Cancellation"]] },
   { label: "Records", tabs: [["communications", "Communications"], ["history", "History"]] },
@@ -386,7 +387,7 @@ export function CasePage() {
   // The tab lives in the address (?tab=ledger), so notifications and bookmarks open the right one and Back works
   const [params, setParams] = useSearchParams();
   const requested = params.get("tab") as Tab | null;
-  const allowedTab = (t: Tab) => ALL_TABS.includes(t) && (!MONEY_TABS.includes(t) || LEDGER_VIEWERS.includes(me.role));
+  const allowedTab = (t: Tab) => ALL_TABS.includes(t) && (!MONEY_TABS.includes(t) || LEDGER_VIEWERS.includes(me.role)) && (t !== "changes" || CHANGE_REQUEST_VIEWERS.includes(me.role));
   const tab: Tab = requested && allowedTab(requested) ? requested : q.data?.status === "accepted" ? "customer" : "handover";
   const setTab = (t: Tab) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", t); return n; });
   if (q.isPending) return <div className="h-64 animate-pulse rounded-xl bg-white" />;
@@ -408,6 +409,7 @@ export function CasePage() {
       <CaseTabs tab={tab} setTab={setTab} allowed={allowedTab} />
       {tab === "handover" && <><Handover c={c} act={act} /><div className="mt-4"><CustomerEmailsPanel caseId={c.id} /></div><ParkingInfo caseId={c.id} /><CustomerBankDocuments caseId={c.id} /></>}
       {tab === "customer" && <Customer key={c.profile?.legal_name ?? ""} c={c} act={act} />}
+      {tab === "changes" && <ChangeRequestsTab caseId={c.id} />}
       {tab === "kyc" && <Kyc c={c} act={act} />}
       {tab === "ledger" && <LedgerTab caseId={c.id} />}
       {tab === "receipts" && <ReceiptsTab caseId={c.id} />}
