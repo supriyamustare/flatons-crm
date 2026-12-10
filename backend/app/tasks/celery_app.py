@@ -57,6 +57,10 @@ celery_app.conf.beat_schedule = {
         "task": "postsales.payment_reminders",
         "schedule": crontab(hour=9, minute=0),
     },
+    "apply-change-requests": {
+        "task": "postsales.apply_change_requests",
+        "schedule": crontab(hour=0, minute=10),
+    },
     "release-expired-unit-holds": {
         "task": "inventory.release_expired_holds",
         "schedule": crontab(minute="*/5"),

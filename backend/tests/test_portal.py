@@ -6,13 +6,12 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from app.main import app
-from app.models import PostSalesCase, Role
+from app.models import ChangeRequest, PostSalesCase, Role
 from app.models.audit import AuditLog
 from app.models.inventory import Building, Unit
 from app.models.ledger import Ledger
 from app.models.portal import PortalSession
 from app.models.postsales import CustomerProfile
-from app.models.ticket import Ticket
 from app.services import comms
 from tests import test_ledger
 from tests.test_demands import approved_ledger
@@ -322,12 +321,17 @@ async def test_documents_secure_downloads_and_change_requests(db, login_as, case
             json={"field": "mobile", "new_value": "9876543210", "note": "New number"},
         )
     ).json()
-    t = await db.scalar(select(Ticket).where(Ticket.subcategory == "Profile change request"))
+    cr = await db.scalar(select(ChangeRequest))
     assert (
-        r["request_no"] == f"TKT-{t.id:05d}"
-        and t.channel == "portal"
-        and "9876543210" in t.description
+        r["request_no"] == f"CR-{cr.id:05d}"
+        and cr.channel == "portal"
+        and cr.kind == "mobile"
+        and cr.new_value == "9876543210"
+        and cr.status == "submitted"
+        and cr.raised_by_customer
     )
+    mine = (await c.get(f"/api/portal/cases/{case}/profile/change-requests")).json()
+    assert mine[0]["number"] == cr.number and mine[0]["status"] == "Submitted"
     assert (await c.get(f"/api/portal/cases/{case}/profile")).json()[
         "mobile"
     ] == before  # not applied directly

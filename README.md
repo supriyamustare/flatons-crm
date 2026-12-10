@@ -85,6 +85,18 @@ npm run typecheck
 npm test
 ```
 
+## Customer change requests
+
+Post-sales case → **Customer › Change requests**. Every change a customer asks for after booking (spec 3A): mobile, email, address for letters, co-applicants, ownership or purchaser name, nominee, authorised representative, unit or parking, payment plan or commercial terms, document corrections, other.
+
+1. **Raise**: the CRM team (admin, CRM manager, post-sales executive) or the customer from the portal (My Profile → Request a change). Each gets a number, CR-00001.
+2. **Documents**: attach the supporting documents (PDF, JPG or PNG; up to 10). They can be removed until it's verified.
+3. **Verify**: the team checks it; needs at least one document. CRM managers are notified.
+4. **Approve or reject**: a CRM manager or admin who neither raised nor verified it, with an **effective date** (rejecting needs a reason).
+5. **Apply**: mobile, email and address are written to the customer's profile (and the booking's contact details) on the effective date: at once if it's today, otherwise by the daily job at 00:10. Everything else is never changed by the CRM: the team (or legal) carries it out through the legal and contractual process and clicks **Mark as done** with what was done. A change of name or ownership never alters the executed agreement.
+
+Each step is in the request's history and the audit log. Customers see their requests and status on the portal's My Profile page. Who sees it: admin, CRM manager, post-sales executive, legal, management, auditor. Migration `19df237495ac`.
+
 ## Statement of account covers the payment plan only
 
 The statement of account (Receipts tab › Statement) shows only the payment plan: agreement value and GST, stage by stage. Charges outside the plan (stamp duty, registration, legal, furnishing, maintenance deposit and the rest) are not listed and are left out of total payable, total outstanding and the own-contribution figure, because they are settled separately at registration. The ledger itself still holds them.
