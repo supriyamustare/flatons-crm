@@ -9,6 +9,7 @@ from app.models.audit import AuditLog
 from app.models.bank import BankStatement, BankTransaction
 from app.models.base import Base
 from app.models.booking import Booking, BookingEvent, BookingStatus, PaymentMode, PaymentPreference
+from app.models.business_calendar import BusinessCalendar, Holiday
 from app.models.call import CONNECTED_OUTCOMES, CallDirection, CallLog, CallOutcome
 from app.models.cancellation import Cancellation
 from app.models.case_document import Approval, CaseDocument, DocCategory, Verification, Visibility
@@ -111,6 +112,8 @@ __all__ = [
     "TdsCredit",
     "ChangeRequest",
     "CustomerFeedback",
+    "BusinessCalendar",
+    "Holiday",
     "OnboardingCode",
     "OnboardingInvite",
     "Adjustment",

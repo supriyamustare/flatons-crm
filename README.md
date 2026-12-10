@@ -85,6 +85,28 @@ npm run typecheck
 npm test
 ```
 
+## Business calendar and reminder schedule
+
+**Calendar › Holidays & working days** (admins edit, everyone sees): the working days of the week, business hours, and holidays, for every project or one project only. Holidays and non-working days are marked on the week view. By default every day is a working day and there are no holidays, so nothing changes until it's set up.
+
+- **Demand due dates**: when a demand's due date (issue date + the project's payment period, or a milestone's due date) lands on a holiday or non-working day, it moves to the next working day (switch this off with "Move demand due dates off holidays").
+- **Reminders** go out on working days only: a step that falls on a holiday is sent on the next working day (once).
+
+**Projects → Reminder schedule** (admin and CRM managers; spec 4D): each project's timeline of steps, in days from the due date (negative = before it). On every step the customer's CRM (or the CRM managers) and admins are told; a step can also **email the customer** (the demand follow-up mail; before the due date, the "payment due soon" message if the follow-up template isn't approved), create a **follow-up call task** for the CRM, and **escalate** to the collections supervisor (CRM managers), the finance and CRM managers (finance approvers and CRM managers), or management review (management and legal). The default, from the spec:
+
+| Day | Step | Customer email | Task | Escalation |
+|---|---|---|---|---|
+| −7 | Courtesy reminder | ✓ | | |
+| −3 | Upcoming payment reminder | ✓ | | |
+| 0 | Payment due notification | ✓ | | |
+| 1 | Initial overdue notification | ✓ | | |
+| 7 | CRM executive follow-up | ✓ | ✓ | |
+| 15 | Escalation to collections supervisor | ✓ | | CRM managers |
+| 30 | Escalation to finance/CRM manager | ✓ | | Finance approvers and CRM managers |
+| 60 | Management review and contractual/legal escalation | | | Management and legal |
+
+A project can be put back on the default at any time. Changes are in the audit log. Migration `19b98c98da18`.
+
 ## Stage 1: sales handover details
 
 The booking page has a **Handover details** section (managers, admins, or the salesperson who handled the booking) for what the post-sales spec's Stage 1 asks sales to hand over:

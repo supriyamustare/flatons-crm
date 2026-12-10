@@ -1,3 +1,4 @@
+import { ReminderScheduleDialog } from "../../components/inventory/ReminderScheduleDialog";
 import { ProjectMilestones } from "../../components/inventory/Milestones";
 import { ProjectUpdates } from "../../components/inventory/ProjectUpdates";
 import { ProjectAfterSales } from "../../components/aftersales/ProjectAfterSales";
@@ -8,7 +9,7 @@ import { ProjectFloorPlans } from "../../components/inventory/FloorPlans";
 import { ProjectCostSheetDialog } from "../../components/inventory/ProjectCostSheetDialog";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import { ArrowLeft, Building2, FileSpreadsheet, Landmark, Pencil, Plus, Rows3 } from "lucide-react";
+import { ArrowLeft, Building2, FileSpreadsheet, Landmark, Pencil, Plus, Rows3, BellRing } from "lucide-react";
 import { BuildingGrid, StatusLegend } from "../../components/inventory/BuildingGrid";
 import { BuildingDialog, GenerateDialog, ProjectFormDialog, UnitFormDialog } from "../../components/inventory/InventoryDialogs";
 import { UnitPanel } from "../../components/inventory/UnitPanel";
@@ -32,6 +33,7 @@ export function ProjectDetailPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [costSettings, setCostSettings] = useState(false);
+  const [reminders, setReminders] = useState(false);
   const [legalOpen, setLegalOpen] = useState(false);
 
   const data = inv.data;
@@ -65,11 +67,15 @@ export function ProjectDetailPage() {
             {!p.is_active && <Badge tone="muted">Inactive</Badge>}
           </div>
         </div>
+        {!isAdmin && me.role === "crm_manager" && !resale && (
+          <Button variant="secondary" onClick={() => setReminders(true)}><BellRing className="size-4" aria-hidden />Reminder schedule</Button>
+        )}
         {isAdmin && (
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setDialog({ kind: "project" })}><Pencil className="size-4" aria-hidden />Edit</Button>
             <Button variant="secondary" onClick={() => setCostSettings(true)}><FileSpreadsheet className="size-4" aria-hidden />Cost sheet settings</Button>
             <Button variant="secondary" onClick={() => setLegalOpen(true)}><Landmark className="size-4" aria-hidden />Legal &amp; bank details</Button>
+            {!resale && <Button variant="secondary" onClick={() => setReminders(true)}><BellRing className="size-4" aria-hidden />Reminder schedule</Button>}
             {resale
               ? <Button onClick={() => setDialog({ kind: "add-unit" })}><Plus className="size-4" aria-hidden />Add listing</Button>
               : <Button onClick={() => setDialog({ kind: "building" })}><Building2 className="size-4" aria-hidden />Add building</Button>}
@@ -164,6 +170,7 @@ export function ProjectDetailPage() {
       {POSTSALES_ROLES.includes(me.role) && p.project_type === "developer" && <ProjectAfterSales projectId={p.id} />}
       {legalOpen && <LegalBankDialog projectId={p.id} onClose={() => setLegalOpen(false)} />}
       {costSettings && <ProjectCostSheetDialog projectId={p.id} onClose={() => setCostSettings(false)} />}
+      {reminders && <ReminderScheduleDialog projectId={p.id} onClose={() => setReminders(false)} />}
     </div>
   );
 }

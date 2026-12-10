@@ -16,6 +16,7 @@ from app.api import (
     auth,
     bank,
     bookings,
+    business_calendar,
     calls,
     cancellations,
     case_documents,
@@ -153,6 +154,8 @@ app.include_router(flat_report.router, prefix="/api")
 app.include_router(change_requests.router, prefix="/api")
 app.include_router(feedback.router, prefix="/api")
 app.include_router(feedback.report_router, prefix="/api")
+app.include_router(business_calendar.router, prefix="/api")
+app.include_router(business_calendar.schedule_router, prefix="/api")
 app.include_router(onboarding.router, prefix="/api")
 app.include_router(receipt_doc.files_router, prefix="/api")
 app.include_router(leads.router, prefix="/api")

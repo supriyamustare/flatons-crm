@@ -22,9 +22,6 @@ from app.models.user import Role, User
 from app.services import postsales as cases
 from app.services.notifications import notify
 
-OVERDUE_STEPS = (1, 7, 15, 30)
-ESCALATE_FROM = 15
-
 
 def promise_status(fu: PaymentFollowUp, receipts: list[Receipt], today: date) -> str | None:
     if fu.outcome != FollowUpOutcome.promised:
@@ -86,6 +83,39 @@ async def _send(
     return n
 
 
+async def _step_task(
+    db, case, d, code: str, name: str, unpaid: int, st: dict, crm: list[int]
+) -> str:
+    """A follow-up task for the case's CRM on a schedule step (once per demand and step)."""
+    from app.models.task import FollowUpTask, TaskStatus, TaskType
+    from app.services import mis
+    from app.services.comms import money
+
+    marker = f"[{code} · {st['days']} days]"
+    if await db.scalar(
+        select(FollowUpTask.id).where(
+            FollowUpTask.lead_id == case.booking.lead_id, FollowUpTask.notes.startswith(marker)
+        )
+    ):
+        return ""
+    owner = case.owner_id or (crm[0] if crm else None)
+    if owner is None:
+        return ""
+    db.add(
+        FollowUpTask(
+            lead_id=case.booking.lead_id,
+            assigned_to_id=owner,
+            task_type=TaskType.call,
+            due_at=datetime.combine(mis.today(), datetime.min.time(), tzinfo=mis.IST)
+            + timedelta(hours=18),
+            status=TaskStatus.pending,
+            notes=f"{marker} Call {name} about {d.stage_name}: Rs {money(unpaid)} overdue since {d.due_date:%d %b %Y}. "
+            "Log the call under the case's Follow-ups.",
+        )
+    )
+    return "A follow-up call task was created for the CRM."
+
+
 async def run_reminders(db: AsyncSession, today: date) -> dict:
     counts = {
         "due_soon": 0,
@@ -117,14 +147,57 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
         return n
 
     issued = list(await db.scalars(select(Demand).where(Demand.status == DemandStatus.issued)))
+    from app.services import business_calendar as bcal
+    from app.services import comms as comms_svc
+    from app.services import demand_followup as dfu
+    from app.services.demands import outstanding
+    from app.services.reminders import schedule_for
+
+    calendars: dict[int, bcal.Calendar] = {}
+    role_ids: dict[tuple, list[int]] = {}
+
+    async def users_with(*roles: Role) -> list[int]:
+        if roles not in role_ids:
+            role_ids[roles] = list(
+                await db.scalars(
+                    select(User.id).where(User.is_active.is_(True), User.role.in_(roles))
+                )
+            )
+        return role_ids[roles]
+
+    escalate_to = {
+        "none": (),
+        "supervisor": (Role.crm_manager,),
+        "manager": (Role.crm_manager, Role.finance_approver),
+        "management": (Role.management, Role.legal),
+    }
     for d in issued:
         case = await db.get(PostSalesCase, d.case_id)
         ledger = await db.scalar(select(Ledger).where(Ledger.case_id == d.case_id))
-        if case is None or ledger is None:
+        if case is None or ledger is None or d.due_date is None:
+            continue
+        project = case.booking.project
+        cal = calendars.get(project.id)
+        if cal is None:
+            cal = calendars[project.id] = await bcal.load(db, project.id, today, today)
+        if not cal.working(today):
+            continue  # nothing goes out on a holiday; today's steps go out on the next working day
+        previous = cal.previous_working(today)
+        # the steps that fall today, or on the non-working days since the last working day
+        steps = [
+            st
+            for st in schedule_for(project)
+            if d.due_date + timedelta(days=st["days"]) <= today
+            and (
+                previous is None
+                and d.due_date + timedelta(days=st["days"]) == today
+                or previous is not None
+                and d.due_date + timedelta(days=st["days"]) > previous
+            )
+        ]
+        if not steps:
             continue
         receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == d.case_id)))
-        from app.services.demands import outstanding
-
         unpaid = outstanding(ledger, receipts, d)
         if unpaid <= 0:
             continue
@@ -134,16 +207,19 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
             f"/post-sales/{case.id}?tab=demands",
             f"DMD-{d.id:05d}",
         )
-        days = (today - d.due_date).days
-        from app.services import demand_followup as dfu
-
-        note = await dfu.auto(db, case, d, unpaid, today) if days in dfu.AUTO_DAYS else None
-        extra = f" {note}" if note else ""
-        if days == -3:
-            from app.services import comms
-
-            if not (note or "").startswith("Follow-up mail sent"):  # one customer email that day
-                await comms.emit(
+        for st in steps:
+            days = st["days"]
+            note = (
+                await dfu.auto(db, case, d, unpaid, today, step=days)
+                if st.get("customer")
+                else None
+            )
+            if (
+                st.get("customer")
+                and days < 0
+                and not (note or "").startswith("Follow-up mail sent")
+            ):
+                await comms_svc.emit(  # one customer email that day
                     db,
                     "payment_due_soon",
                     case,
@@ -152,63 +228,43 @@ async def run_reminders(db: AsyncSession, today: date) -> dict:
                         "amount": unpaid,
                         "due_date": d.due_date.strftime("%d %b %Y"),
                     },
-                    f"{d.id}:due3",
+                    f"{d.id}:due{-days}",
                 )
-            counts["due_soon"] += await _send(
-                db,
-                sent,
-                who,
-                type="demand_due_soon",
-                title=f"Payment due in 3 days: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)} due {d.due_date.isoformat()}"
-                + extra,
-                link=link,
-                today=today,
-            )
-            await to_admins(
-                type="demand_due_soon",
-                title=f"Payment due in 3 days: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)} due {d.due_date.isoformat()}"
-                + extra,
-                link=link,
-            )
-        elif days == 0:
-            counts["due_today"] += await _send(
-                db,
-                sent,
-                who,
-                type="demand_due_today",
-                title=f"Payment due today: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)}" + extra,
-                link=link,
-                today=today,
-            )
-            await to_admins(
-                type="demand_due_today",
-                title=f"Payment due today: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)}" + extra,
-                link=link,
-            )
-        elif days in OVERDUE_STEPS:
-            targets = who + (crm if days >= ESCALATE_FROM else [])
-            counts["overdue"] += await _send(
+            if st.get("task"):
+                note = (
+                    (note or "") + " " + await _step_task(db, case, d, code, name, unpaid, st, crm)
+                ).strip()
+            extra = f" {note}" if note else ""
+            step_label = f" ({st['label']})" if st.get("label") else ""
+            targets = who + await users_with(*escalate_to.get(st.get("escalate", "none"), ()))
+            if days < 0:
+                kind, key, title = (
+                    "demand_due_soon",
+                    "due_soon",
+                    f"Payment due in {-days} day{'s' if days != -1 else ''}: {name}",
+                )
+                body = f"{code} {d.stage_name}: Rs {money(unpaid)} due {d.due_date.isoformat()}"
+            elif days == 0:
+                kind, key, title = "demand_due_today", "due_today", f"Payment due today: {name}"
+                body = f"{code} {d.stage_name}: Rs {money(unpaid)}"
+            else:
+                kind, key, title = (
+                    "demand_overdue",
+                    "overdue",
+                    f"Overdue {days} day{'s' if days > 1 else ''}: {name}",
+                )
+                body = f"{code} {d.stage_name}: Rs {money(unpaid)} was due {d.due_date.isoformat()}"
+            counts[key] += await _send(
                 db,
                 sent,
                 targets,
-                type="demand_overdue",
-                title=f"Overdue {days} day{'s' if days > 1 else ''}: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)} was due {d.due_date.isoformat()}"
-                + extra,
+                type=kind,
+                title=title,
+                body=body + step_label + extra,
                 link=link,
                 today=today,
             )
-            await to_admins(
-                type="demand_overdue",
-                title=f"Overdue {days} day{'s' if days > 1 else ''}: {name}",
-                body=f"{code} {d.stage_name}: Rs {money(unpaid)} was due {d.due_date.isoformat()}"
-                + extra,
-                link=link,
-            )
+            await to_admins(type=kind, title=title, body=body + step_label + extra, link=link)
     # Broken promises (once each) and follow-ups due today
     for fu in await db.scalars(
         select(PaymentFollowUp).where(

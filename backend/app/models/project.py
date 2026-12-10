@@ -84,5 +84,7 @@ class Project(TimestampMixin, Base):
     commission_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     # Cost sheet template: developer, charges, payment stages, notes (services/cost_sheet.py)
     cost_sheet: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Demand reminder timeline for this project (None = the default in services/reminders.py)
+    reminder_schedule: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
 
     developer: Mapped[Developer | None] = relationship(lazy="selectin")
