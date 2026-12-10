@@ -179,6 +179,28 @@ function Activity({ conn }: { conn: Connection }) {
   );
 }
 
+interface ScannerStatus { builtin: boolean; clamav: string; required: boolean }
+
+/** Upload scanning status (services/malware.py): built-in checks always, ClamAV when the server runs it. */
+function UploadSecurity() {
+  const q = useQuery({ queryKey: ["scanner-status"], queryFn: async () => (await api.get<ScannerStatus>("/health/scanner", { validateStatus: (s) => s === 200 || s === 503 })).data });
+  if (!q.data) return null;
+  const c = q.data.clamav;
+  const tone = c === "ok" ? "solid" : c === "not configured" ? "muted" : "danger";
+  return (
+    <section aria-label="Upload security" className="mt-8 rounded-xl bg-white p-5 text-sm ring-1 ring-line">
+      <h2 className="mb-2 font-semibold">Upload security</h2>
+      <p className="text-muted">Every uploaded file is checked before it’s stored: its real type, hidden programs or scripts, the antivirus test file, and PDFs with JavaScript, launch actions or embedded files.</p>
+      <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+        <div><dt className="text-xs text-muted">Built-in checks</dt><dd><Badge tone="solid">On</Badge></dd></div>
+        <div><dt className="text-xs text-muted">ClamAV virus scanner</dt><dd><Badge tone={tone}>{c === "ok" ? "Running" : c === "not configured" ? "Not set up" : `Problem: ${c}`}</Badge></dd></div>
+        <div><dt className="text-xs text-muted">If ClamAV is down</dt><dd>{q.data.required ? "Uploads are refused" : "Uploads continue on the built-in checks"}</dd></div>
+      </dl>
+      {c === "not configured" && <p className="mt-3 text-xs text-muted">To add ClamAV, install clamav-daemon on the server and set CLAMAV_SOCKET in the backend’s .env (see the README).</p>}
+    </section>
+  );
+}
+
 export function ConnectionsPage() {
   const qc = useQueryClient();
   const conns = useQuery({ queryKey: ["integrations"], queryFn: async () => (await api.get<Connection[]>("/integrations")).data });
@@ -234,6 +256,7 @@ export function ConnectionsPage() {
       </ul>
       {adding && <NewConnectionDialog onClose={() => setAdding(false)} onCreated={(conn, secret) => { setAdding(false); setCreated({ conn, secret }); }} />}
       {created && <CreatedDialog conn={created.conn} secret={created.secret} onClose={() => setCreated(null)} />}
+      <UploadSecurity />
     </>
   );
 }

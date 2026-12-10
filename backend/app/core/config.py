@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     celery_broker_url: str = ""
 
     file_storage_path: str = "/var/crm/documents"
+    # Malware scanning of uploads (services/malware.py): ClamAV's clamd, by socket or host/port
+    clamav_socket: str = ""
+    clamav_host: str = ""
+    clamav_port: int = 3310
+    malware_scan_required: bool = False  # refuse uploads when ClamAV is configured but unreachable
     allowed_origins: str = ""
 
     smtp_host: str = ""

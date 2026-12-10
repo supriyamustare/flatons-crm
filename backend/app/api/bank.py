@@ -218,6 +218,14 @@ async def upload(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"The statement must be under {MAX_MB} MB"
         )
+    from app.services import malware
+
+    try:
+        await malware.scan(
+            data, file.filename or "statement", "xlsx" if data.startswith(b"PK") else None
+        )
+    except malware.MalwareFound as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
     try:
         lines, read, debits = imp.parse(data, file.filename or "statement.csv")
     except imp.StatementError as exc:
