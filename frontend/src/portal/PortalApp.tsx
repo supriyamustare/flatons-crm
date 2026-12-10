@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient
 import { Alert, Badge, Button, TextArea, TextInput, SelectInput, cx } from "../components/ui";
 import { papi, inr, fdate, msg, useCaseData, Card, Loading } from "./shared";
 import type { Any } from "./shared";
-import { Documents, Loan, Possession, Requests, Warranties } from "./PortalMore";
+import { Documents, Feedback, Loan, Possession, Requests, Warranties } from "./PortalMore";
 import { Onboarding } from "./Onboarding";
 export { papi } from "./shared";
 
@@ -14,7 +14,7 @@ const STATUS_TONE: Record<string, "neutral" | "gold" | "muted"> = { "Payment con
   "Payment due": "gold", "Overdue payment": "gold", "Payment received - reconciliation pending": "muted", "Payment under clarification": "gold", "Refund under process": "muted", "Not yet demanded": "muted" };
 const human = (s: string) => s.replace(" - ", " — ");
 const MENU = [["", "Home"], ["property", "My Property"], ["payments", "My Payments"], ["documents", "My Documents"], ["agreement", "My Agreement"], ["loan", "My Loan"],
-  ["updates", "Project Updates"], ["requests", "My Requests"], ["possession", "Possession"], ["warranties", "Warranties & Defects"], ["notifications", "Notifications"],
+  ["updates", "Project Updates"], ["requests", "My Requests"], ["feedback", "My Feedback"], ["possession", "Possession"], ["warranties", "Warranties & Defects"], ["notifications", "Notifications"],
   ["profile", "My Profile"], ["help", "Help Centre"], ["security", "Security"]] as const;
 
 function useMe() {
@@ -235,7 +235,7 @@ export function PortalApp() {
           {MENU.map(([path]) => <Route key={path} path={`/portal/:caseId${path ? `/${path}` : ""}`}
             element={<Shell>{{ "": <Home />, payments: <Payments />, documents: <Documents />, agreement: <Agreement />, property: <Property />, updates: <Updates />,
               notifications: <Notifications />, profile: <Profile />, help: <Help />, security: <Security />,
-              loan: <Loan />, requests: <Requests />, possession: <Possession />, warranties: <Warranties /> }[path]}</Shell>} />)}
+              loan: <Loan />, requests: <Requests />, feedback: <Feedback />, possession: <Possession />, warranties: <Warranties /> }[path]}</Shell>} />)}
           <Route path="*" element={<Navigate to="/portal" replace />} />
         </Routes>
       </BrowserRouter>

@@ -702,6 +702,13 @@ async def step(did: int, body: StepIn, request: Request, user: Viewer, db: DbSes
                     now(),
                     "Rectified; customer confirmed",
                 )
+                if d.case_id:
+                    from app.services import feedback
+
+                    dcase = await db.get(PostSalesCase, d.case_id)
+                    await feedback.request(
+                        db, dcase, "defect_closed", code(d), "after_sales", f"repair {code(d)}"
+                    )
             else:
                 d.status, d.reopened_count = "reopened", d.reopened_count + 1
                 steps.pop("completed", None)

@@ -353,6 +353,16 @@ def _log(
     )
 
 
+async def _ask_after_inspection(db: DbSession, case: PostSalesCase, ins: Inspection) -> None:
+    """Once an inspection has taken place, ask the customer how it went (once per inspection)."""
+    if ins.conducted_on is not None:
+        from app.services import feedback
+
+        await feedback.request(
+            db, case, "inspection", f"INS-{ins.id}", "projects", "unit inspection"
+        )
+
+
 async def _done(db: DbSession, case: PostSalesCase, user: User) -> dict:
     await db.flush()
     f = await db.scalar(select(PossessionFile).where(PossessionFile.case_id == case.id))
@@ -887,7 +897,10 @@ async def add_inspection(
     _who(user.role in (*STARTERS, *INSPECTORS), "Post-sales or the site team records inspections")
     case, f = await _case(db, case_id), await _file(db, case_id)
     await _check_inspection(db, case, body)
-    db.add(Inspection(file_id=f.id, created_by_id=user.id, **body.model_dump()))
+    ins = Inspection(file_id=f.id, created_by_id=user.id, **body.model_dump())
+    db.add(ins)
+    await db.flush()
+    await _ask_after_inspection(db, case, ins)
     _log(
         db,
         case,
@@ -912,6 +925,7 @@ async def update_inspection(
     for k, v in body.model_dump().items():
         if v is not None:
             setattr(ins, k, v)
+    await _ask_after_inspection(db, case, ins)
     _log(
         db,
         case,
@@ -1055,6 +1069,9 @@ async def complete_handover(
         request,
         {"actual_possession_on": body.actual_possession_on.isoformat()},
     )
+    from app.services import feedback
+
+    await feedback.request(db, case, "possession", f"POS-{f.id}", "crm", "possession handover")
     return await _done(db, case, user)
 
 

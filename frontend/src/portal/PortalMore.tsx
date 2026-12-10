@@ -193,3 +193,48 @@ export function Warranties() {
         <span><b>{d.number}</b> · {d.category}{d.location ? ` · ${d.location}` : ""}<span className="block">{d.description}</span><span className="block text-xs text-muted">reported {fdate(d.reported_on)}{d.target_date ? ` · target ${fdate(d.target_date)}` : ""}{d.in_warranty === false ? " · outside warranty" : ""}</span></span>
         <Badge tone={d.status === "Closed" ? "neutral" : "gold"}>{d.status}</Badge></li>)}</ul>}</Card></>;
 }
+
+const STARS = [["5", "5 – Excellent"], ["4", "4 – Good"], ["3", "3 – Okay"], ["2", "2 – Poor"], ["1", "1 – Very poor"]] as const;
+
+function FeedbackForm({ f }: { f: Any }) {
+  const { caseId } = useParams(); const refresh = useRefresh("feedback");
+  const [rating, setRating] = useState(""); const [comments, setComments] = useState("");
+  const [unresolved, setUnresolved] = useState(false); const [detail, setDetail] = useState(""); const [done, setDone] = useState<string | null>(null);
+  const send = useMutation({
+    mutationFn: async () => (await papi.post(`/cases/${caseId}/feedback/${f.id}`, { rating: Number(rating), comments: comments || null, unresolved, unresolved_detail: unresolved ? detail : null })).data,
+    onSuccess: (d) => { setDone(d.message); refresh(); },
+  });
+  if (done) return <p role="status" className="text-sm text-forest-800">{done}</p>;
+  const submit = (e: FormEvent) => { e.preventDefault(); send.mutate(); };
+  return (
+    <form onSubmit={submit} className="mt-3 space-y-3" aria-label={`Feedback on your ${f.about}`}>
+      {send.isError && <Alert>{msg(send.error)}</Alert>}
+      <fieldset><legend className="mb-1 text-sm font-medium">How was it?</legend>
+        <div className="flex flex-wrap gap-2">{STARS.map(([v, l]) => (
+          <label key={v} className={`inline-flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-sm ring-1 ${rating === v ? "bg-forest-900 text-white ring-forest-900" : "bg-white ring-line"}`}>
+            <input type="radio" name={`rating-${f.id}`} value={v} checked={rating === v} onChange={() => setRating(v)} className="sr-only" />{l}</label>))}</div>
+      </fieldset>
+      <TextArea label="Anything you'd like to tell us? (optional)" value={comments} onChange={(e) => setComments(e.target.value)} rows={2} maxLength={2000} />
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={unresolved} onChange={(e) => setUnresolved(e.target.checked)} className="size-4" />Something is still not resolved</label>
+      {unresolved && <TextArea label="What is still not resolved?" value={detail} onChange={(e) => setDetail(e.target.value)} rows={2} maxLength={2000} required />}
+      <Button type="submit" loading={send.isPending} disabled={!rating || (unresolved && detail.trim().length < 3)}>Send feedback</Button>
+    </form>
+  );
+}
+
+export function Feedback() {
+  const q = useCaseData("feedback");
+  if (!q.data) return <Loading q={q} />;
+  const items: Any[] = q.data; const waiting = items.filter((f) => !f.answered); const given = items.filter((f) => f.answered);
+  return <>
+    <H1>My Feedback</H1>
+    <p className="text-sm text-muted">After important steps we ask how it went. Every answer is read by your CRM team, and anything still not right is followed up.</p>
+    {items.length === 0 && <Card><p className="text-sm text-muted">Nothing to rate yet.</p></Card>}
+    {waiting.map((f) => <Card key={f.id} title={`Your ${f.about}`}><p className="text-xs text-muted">{f.event} · asked {fdate(f.asked_on)}</p><FeedbackForm f={f} /></Card>)}
+    {given.length > 0 && <Card title="Feedback you've given"><ul className="divide-y divide-line text-sm">{given.map((f) => (
+      <li key={f.id} className="py-2"><p className="font-medium">Your {f.about} · {f.rating}/5</p>
+        {f.comments && <p className="text-xs">{f.comments}</p>}
+        {f.unresolved && <p className="text-xs">Still not resolved: {f.unresolved_detail}</p>}
+        {f.being_reviewed && <Badge tone="gold">Being looked into</Badge>}</li>))}</ul></Card>}
+  </>;
+}

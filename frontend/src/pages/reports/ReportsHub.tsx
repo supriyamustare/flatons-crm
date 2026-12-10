@@ -4,9 +4,11 @@ import { useCurrentUser } from "../../hooks/useAuth";
 import type { Role } from "../../lib/types";
 import { ReportsPage } from "../ReportsPage";
 import { FlatReport } from "./FlatReport";
+import { SatisfactionReport } from "./SatisfactionReport";
 
 export const FLAT_REPORT_ROLES: Role[] = ["admin", "management", "manager", "crm_manager", "postsales_exec", "finance", "finance_approver", "auditor"];
 export const SALES_REPORT_ROLES: Role[] = ["admin", "manager", "executive"];
+export const SATISFACTION_ROLES: Role[] = ["admin", "management", "crm_manager", "postsales_exec", "auditor"];
 
 /** Reports: flat-wise project reports and the sales team's reports, for whoever can see each. */
 export function ReportsHub() {
@@ -14,6 +16,7 @@ export function ReportsHub() {
   const [params, setParams] = useSearchParams();
   const views = [
     ...(FLAT_REPORT_ROLES.includes(me.role) ? [{ key: "flats", label: "Flat-wise" }] : []),
+    ...(SATISFACTION_ROLES.includes(me.role) ? [{ key: "satisfaction", label: "Satisfaction" }] : []),
     ...(SALES_REPORT_ROLES.includes(me.role) ? [{ key: "sales", label: "Sales" }] : []),
   ];
   // the dashboard links to the sales reports with ?report=staff
@@ -28,6 +31,7 @@ export function ReportsHub() {
     </div>
   ) : null;
   if (view === "flats") return <FlatReport switcher={switcher} />;
+  if (view === "satisfaction") return <SatisfactionReport switcher={switcher} />;
   if (view === "sales") return <ReportsPage switcher={switcher} />;
   return <p className="text-sm text-muted">No reports for your role.</p>;
 }

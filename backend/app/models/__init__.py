@@ -18,6 +18,7 @@ from app.models.comms import CommMessage, CommTemplate
 from app.models.demand import Demand, DemandStatus, IssueMethod
 from app.models.demand_doc import DemandDoc
 from app.models.demand_followup import DemandFollowUp
+from app.models.feedback import CustomerFeedback
 from app.models.floor_plan import FloorPlan
 from app.models.followup import FollowUpChannel, FollowUpOutcome, PaymentFollowUp
 from app.models.funding import FundingPlan
@@ -109,6 +110,7 @@ __all__ = [
     "BankTransaction",
     "TdsCredit",
     "ChangeRequest",
+    "CustomerFeedback",
     "OnboardingCode",
     "OnboardingInvite",
     "Adjustment",
