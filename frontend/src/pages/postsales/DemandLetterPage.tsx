@@ -11,8 +11,8 @@ interface Letter {
   demanded_on: string; due_date: string; notes: string[]; status: string; draft: boolean; cancelled: boolean; cancel_reason: string | null; version: number;
   developer: { name: string | null; rera: string | null; address: string | null; gstin: string | null; signatory: string | null; designation: string | null };
   bank: { name: string | null; holder: string | null; account: string | null; ifsc: string | null; branch: string | null };
-  interest?: { as_of: string; own_rate: number; base_rate: number; margin: number; gst_rate: number; total: number;
-    rows: { stage: string; due_date: string; days: number; own_unpaid: number; own_interest: number; gst_unpaid: number; gst_interest: number }[] };
+  interest?: { as_of: string; own_rate: number; base_rate: number; margin: number; gst_rate: number; total: number; accrued?: number; received?: number; gst_on_interest?: number; gst_on_interest_rate?: number; payable?: number;
+    rows: { paid_late?: boolean; stage: string; due_date: string; days: number; own_unpaid: number; own_interest: number; gst_unpaid: number; gst_interest: number }[] };
 }
 const paise = (n: number) => `₹ ${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const day = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
@@ -52,15 +52,18 @@ export function DemandLetterPage() {
           <tr className="font-bold"><td className={td}>Total payable by {day(l.due_date)}</td><td className={num}>{inr(l.total_due)}</td></tr>
         </tbody></table>
         {l.interest && l.interest.total > 0 && <section aria-label="Interest on delayed payment" className="mt-4">
-          <p className="font-semibold">Interest on delayed payment of earlier dues</p>
-          <p className="text-xs">Own contribution unpaid × {l.interest.own_rate}% a year ({l.interest.base_rate}% + {l.interest.margin}%) ÷ 365 × days late; GST unpaid × {l.interest.gst_rate}% a year ÷ 365 × days late. Calculated up to {day(l.interest.as_of)}.</p>
+          <p className="font-semibold">Interest on delayed payment</p>
+          <p className="text-xs">Consideration unpaid × {l.interest.own_rate}% a year ({l.interest.base_rate}% + {l.interest.margin}%) ÷ 365 × days late; GST unpaid × {l.interest.gst_rate}% a year ÷ 365 × days late, day by day: a part payment stops interest on the part paid from its date. Interest on a stage paid late stays payable until it’s paid. Calculated up to {day(l.interest.as_of)}.</p>
           <table className="mt-1 w-full border-collapse text-xs"><thead><tr>
-            {["Stage", "Due on", "Days late", "Own contribution unpaid", "Interest", "GST unpaid", "Interest"].map((h, i) => <th key={i} scope="col" className={`${td} ${i >= 2 ? "text-right" : "text-left"} font-semibold`}>{h}</th>)}
+            {["Stage", "Due on", "Days late", "Consideration unpaid now", "Interest", "GST unpaid now", "Interest"].map((h, i) => <th key={i} scope="col" className={`${td} ${i >= 2 ? "text-right" : "text-left"} font-semibold`}>{h}</th>)}
           </tr></thead><tbody>
-            {l.interest.rows.map((r) => <tr key={r.stage}><td className={td}>{r.stage}</td><td className={td}>{day(r.due_date)}</td><td className={num}>{r.days}</td>
+            {l.interest.rows.map((r) => <tr key={r.stage}><td className={td}>{r.stage}{r.paid_late ? " (paid late)" : ""}</td><td className={td}>{day(r.due_date)}</td><td className={num}>{r.days}</td>
               <td className={num}>{inr(r.own_unpaid)}</td><td className={num}>{paise(r.own_interest)}</td><td className={num}>{inr(r.gst_unpaid)}</td><td className={num}>{paise(r.gst_interest)}</td></tr>)}
+            {(l.interest.received ?? 0) > 0 && <><tr><td className={td} colSpan={6}>Interest accrued</td><td className={num}>{paise(l.interest.accrued ?? l.interest.total)}</td></tr>
+              <tr><td className={td} colSpan={6}>Less interest already paid</td><td className={num}>−{paise(l.interest.received!)}</td></tr></>}
             <tr className="font-bold"><td className={td} colSpan={6}>Total interest payable</td><td className={num}>{paise(l.interest.total)}</td></tr>
-            <tr className="font-bold"><td className={td} colSpan={6}>Total payable including interest</td><td className={num}>{paise(l.total_due + l.interest.total)}</td></tr>
+            {(l.interest.gst_on_interest ?? 0) > 0 && <tr><td className={td} colSpan={6}>GST on the interest ({l.interest.gst_on_interest_rate}%)</td><td className={num}>{paise(l.interest.gst_on_interest!)}</td></tr>}
+            <tr className="font-bold"><td className={td} colSpan={6}>Total payable including interest</td><td className={num}>{paise(l.total_due + (l.interest.payable ?? l.interest.total))}</td></tr>
           </tbody></table>
         </section>}
         <p className="mt-4 font-semibold">Please pay to:</p>

@@ -3,7 +3,7 @@
 (A) principal: everything due up to and including this stage, less what has been received towards it;
 (B) taxes: CGST and SGST (half the project's GST rate each) on the same stages, less GST received;
 (C) interest on delayed payment (the formula sheet, see demand_interest), plus GST on that interest.
-Payments clear a stage's principal first, then its GST, the way the ledger counts them."""
+Each payment covers a stage's consideration and GST in the stage's own ratio (a GST payment clears GST first)."""
 
 from datetime import date, timedelta
 from pathlib import Path
@@ -17,7 +17,7 @@ from app.models.inventory import Building
 from app.models.ledger import Ledger
 from app.models.postsales import CoApplicant, CustomerProfile, PostSalesCase
 from app.models.project_legal import ProjectBank, ProjectLegal
-from app.services import demand_interest, payments
+from app.services import demand_interest
 from app.services import ledger as ledger_svc
 from app.services.agreement_doc import BLANK, inr, slug
 from app.services.cost_sheet import merged
@@ -48,13 +48,13 @@ def money(x: float) -> str:
 
 def figures(ledger: Ledger, receipts, stage_seq: int, as_of: date) -> dict:
     """(A) and (B): every stage demanded up to and including this one, less what was received towards it."""
-    pos = payments.position(ledger, receipts)
-    paid, gst_paid = pos["paid_by_stage"], pos.get("gst_paid_by_stage", {})
+    pays = demand_interest.stage_payments(receipts)
     due = gst_due = got = gst_got = 0
     for i in ledger.schedule:
         if i.seq > stage_seq or not (i.seq == stage_seq or ledger_svc.is_due(i, as_of)):
             continue
-        p, g = payments.split(i.amount, i.gst, paid.get(i.seq, 0), gst_paid.get(i.seq, 0))
+        # each payment covers consideration and GST in the stage's ratio (a GST payment: GST first)
+        p, g = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
         due += i.amount
         gst_due += i.gst
         got += p
@@ -82,10 +82,12 @@ async def context(
 
     f = figures(ledger, await receipts_for(db, case.id), d.stage_seq, as_of)
     interest = await demand_interest.block(db, case, ledger, d.stage_seq, as_of)
-    own_i = round(sum(r["own_interest"] for r in interest["rows"]), 2)
-    gst_i = round(sum(r["gst_interest"] for r in interest["rows"]), 2)
-    tax_rate = float(t.get("interest_gst_pct", 18.0))
-    tax_on_i = round((own_i + gst_i) * tax_rate / 100, 2)
+    # interest still to be paid (after Interest receipts), split back into its consideration and GST parts
+    share = interest["total"] / interest["accrued"] if interest["accrued"] else 0
+    own_i = round(sum(r["own_interest"] for r in interest["rows"]) * share, 2)
+    gst_i = round(interest["total"] - own_i, 2) if share else 0.0
+    tax_rate = interest["gst_on_interest_rate"]
+    tax_on_i = interest["gst_on_interest"]
     p = await db.scalar(select(CustomerProfile).where(CustomerProfile.case_id == case.id))
     co = list(
         await db.scalars(

@@ -46,6 +46,7 @@ function RecordReceipt({ d, caseId, onClose }: { d: Receipts; caseId: number; on
   const act = useReceiptAction(caseId); const toast = useToast(); const qc = useQueryClient();
   const [f, setF] = useState({ amount: "", received_on: today(), mode: "" as ReceiptMode | "", source: "own", reference: "", payer_name: "", bank_name: "", notes: "", ack_no: "", buyer_pan: "", form16b_no: "" });
   const isTds = f.source === "tds";
+  const isInterest = f.source === "interest"; // interest on delayed payment: not matched to stages
   // TDS (s.194-IA) is saved as a TDS credit: the Form 26QB acknowledgement and buyer's PAN instead of a cheque/UTR
   const tdsInfo = useQuery({ queryKey: ["tds", caseId], enabled: isTds, queryFn: async () => (await api.get<Tds>(`/post-sales/cases/${caseId}/tds`)).data });
   const pans = tdsInfo.data?.buyer_pans ?? [];
@@ -68,7 +69,7 @@ function RecordReceipt({ d, caseId, onClose }: { d: Receipts; caseId: number; on
       return;
     }
     act.mutate({ body: { amount, received_on: f.received_on, mode: f.mode, source: f.source, reference: v(f.reference), payer_name: v(f.payer_name),
-      bank_name: v(f.bank_name), notes: v(f.notes), ...(manual ? { matches: toMatches(rows) } : {}) } },
+      bank_name: v(f.bank_name), notes: v(f.notes), ...(manual && !isInterest ? { matches: toMatches(rows) } : {}) } },
       { onSuccess: () => { toast(`Receipt of ${inr(amount)} recorded; waiting for confirmation`); onClose(); } });
   };
   return (
@@ -84,7 +85,7 @@ function RecordReceipt({ d, caseId, onClose }: { d: Receipts; caseId: number; on
             {(Object.keys(MODE_LABELS) as ReceiptMode[]).map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}
           </SelectInput>}
           <SelectInput label="Paid from" value={f.source} onChange={set("source")}>
-            <option value="own">Customer’s own funds</option><option value="loan">Loan disbursement</option><option value="gst">GST</option><option value="tds">TDS</option>
+            <option value="own">Customer’s own funds</option><option value="loan">Loan disbursement</option><option value="gst">GST</option><option value="tds">TDS</option><option value="interest">Interest on delayed payment</option>
           </SelectInput>
           {isTds && <>
             <TextInput label="Form 26QB acknowledgement no." value={f.ack_no} onChange={set("ack_no")} maxLength={20} />
@@ -104,13 +105,14 @@ function RecordReceipt({ d, caseId, onClose }: { d: Receipts; caseId: number; on
         {cashTooMuch && <p role="alert" className="text-sm text-danger">Cash of ₹2,00,000 or more can’t be accepted (Income-tax Act, section 269ST).</p>}
         {looksCash && <p role="alert" className="text-sm text-danger">This looks like a cash payment; choose Cash as the mode.</p>}
         {!isTds && <TextInput label="Paid by" value={f.payer_name} onChange={set("payer_name")} maxLength={150} />}
-        <fieldset className="space-y-2 rounded-lg bg-paper p-3 text-sm">
+        {isInterest && <p className="rounded-lg bg-paper p-3 text-sm">Interest on delayed payment (including the GST on it). It settles the interest shown on the demands and isn’t matched to the flat’s stages or counted towards its price.{d.interest && d.interest.payable > 0 ? ` Interest due now: ${inr(Math.round(d.interest.payable))}.` : ""}</p>}
+        {!isInterest && <fieldset className="space-y-2 rounded-lg bg-paper p-3 text-sm">
           <legend className="font-semibold">Matching</legend>
           <label className="flex min-h-9 items-center gap-2"><input type="radio" name="match" checked={!manual} onChange={() => setManual(false)} className="accent-forest-900" />Oldest unpaid stages first</label>
           <label className="flex min-h-9 items-center gap-2"><input type="radio" name="match" checked={manual} onChange={() => setManual(true)} className="accent-forest-900" />Choose stages or charges</label>
           {manual && <MatchRows d={d} rows={rows} setRows={setRows} />}
           <p className="text-xs text-muted">Anything not matched stays as an advance.</p>
-        </fieldset>
+        </fieldset>}
         <TextArea label="Notes (optional)" value={f.notes} onChange={set("notes")} rows={2} maxLength={500} />
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={act.isPending || tds.isPending} disabled={amount <= 0 || (isTds ? !f.ack_no.trim() || !(f.buyer_pan || pans[0]?.pan) : !f.mode || cashTooMuch || looksCash)}>{isTds ? "Record TDS" : "Record receipt"}</Button></div>
@@ -167,9 +169,10 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
   return (
     <section role="tabpanel" aria-label="Receipts" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <dl className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-5">
-          {([["Received (confirmed)", b.received], ["Waiting for confirmation", b.pending_confirmation], ["Advance (not matched)", b.unapplied], ["Currently demanded", b.currently_demanded], ["Overdue", b.overdue]] as const).map(([l, n]) => (
-            <div key={l} className={cx("rounded-lg p-2.5 ring-1 ring-line", l === "Overdue" && n > 0 ? "bg-danger-soft" : "bg-white")}><dt className="text-xs text-muted">{l}</dt><dd className="font-semibold tabular-nums">{inr(n)}</dd></div>
+        <dl className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-6">
+          {([["Received (confirmed)", b.received], ["Waiting for confirmation", b.pending_confirmation], ["Advance (not matched)", b.unapplied], ["Currently demanded", b.currently_demanded], ["Overdue", b.overdue],
+            ["Interest due (incl. GST)", Math.round(d.interest?.payable ?? 0)]] as const).map(([l, n]) => (
+            <div key={l} className={cx("rounded-lg p-2.5 ring-1 ring-line", (l === "Overdue" || l.startsWith("Interest")) && n > 0 ? "bg-danger-soft" : "bg-white")}><dt className="text-xs text-muted">{l}</dt><dd className="font-semibold tabular-nums">{inr(n)}</dd></div>
           ))}
         </dl>
         <div className="flex gap-2">
@@ -187,7 +190,7 @@ export function ReceiptsTab({ caseId }: { caseId: number }) {
             {d.receipts.map((r) => (
               <tr key={r.id} className={cx("border-t border-line align-top", (r.status === "bounced" || r.status === "reversed") && "text-muted")}>
                 <th scope="row" className="px-3 py-2 text-left font-normal"><span className="font-medium">{r.receipt_no}</span> <span className="text-xs text-muted">{r.received_on}</span>
-                  <span className="block text-xs text-muted">{r.source === "loan" ? "Loan disbursement" : r.source === "gst" ? "GST" : r.source === "tds" ? `TDS (Form 26QB)${r.tds ? ` · FY ${r.tds.financial_year}` : ""}` : "Own funds"}{r.payer_name ? ` · ${r.payer_name}` : ""}{r.from_booking ? " · from the booking" : ""}</span>
+                  <span className="block text-xs text-muted">{r.source === "loan" ? "Loan disbursement" : r.source === "gst" ? "GST" : r.source === "tds" ? `TDS (Form 26QB)${r.tds ? ` · FY ${r.tds.financial_year}` : ""}` : r.source === "interest" ? "Interest on delayed payment" : "Own funds"}{r.payer_name ? ` · ${r.payer_name}` : ""}{r.from_booking ? " · from the booking" : ""}</span>
                   {r.void_reason && <span className="block text-xs text-danger">{statusLabel(r)}: {r.void_reason}</span>}</th>
                 <td className="px-3 py-2">{MODE_LABELS[r.mode]}{r.reference && <span className="block text-xs text-muted">{r.reference}</span>}</td>
                 <td className={cx("px-3 py-2 text-right tabular-nums", (r.status === "bounced" || r.status === "reversed") && "line-through")}>{inr(r.amount)}</td>

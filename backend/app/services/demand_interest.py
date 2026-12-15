@@ -1,14 +1,24 @@
-"""Interest on delayed payments, shown on the demand letter (the company's formula sheet):
+"""Interest on delayed payments (the company's formula sheet):
 
-    own contribution unpaid x (base rate + margin, 8.95% + 2% = 10.95% a year) / 365 x days late
-    GST unpaid             x 18% a year                                         / 365 x days late
+    consideration unpaid x (base rate + margin, 8.95% + 2% = 10.95% a year) / 365 x days late
+    GST unpaid           x 18% a year                                         / 365 x days late
 
-For each earlier stage that is past its due date and not fully paid. Only the customer's own share of a stage
-attracts interest (the bank loan's share doesn't); GST is always the customer's own. The rates are set in the
-project's cost sheet settings."""
+How it is worked out, stage by stage, for every stage past its due date:
+
+* On the stage's full amount (its share of the agreement value) and its GST, whoever pays it: the customer's own
+  funds, GST payments, TDS and bank-loan disbursements all count, on the date they were received.
+* A payment covers consideration and GST in the stage's own ratio (proportionally), except a payment made as
+  GST, which clears GST first.
+* Interest runs day by day on what was unpaid: a part payment stops interest on the part paid from its date, and
+  the rest keeps running (so interest already earned on the paid part stays).
+* Interest stays payable after the stage itself is paid late, and shows on later demands, until it is paid with
+  an Interest receipt or waived (an approved waiver takes its share off the stage's interest).
+* GST on the interest (the cost sheet's rate) is added on the demand letter; an Interest receipt is taken to
+  include that GST.
+
+The rates are set in the project's cost sheet settings."""
 
 from datetime import date
-from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -16,7 +26,6 @@ from app.models.ledger import Ledger
 from app.models.payment import FundSource, Receipt, ReceiptStatus
 from app.models.postsales import PostSalesCase
 from app.services import ledger as ledger_svc
-from app.services import payments
 from app.services.cost_sheet import merged
 
 
@@ -30,51 +39,136 @@ def rates(project) -> tuple[float, float, float]:
     )
 
 
-def simple(amount: int, pct: float, days: int) -> float:
-    """amount x rate / 365 x days, to the paisa."""
-    return round(amount * pct / 100 / 365 * days, 2) if amount > 0 and days > 0 else 0.0
+def tax_rate(project) -> float:
+    """GST charged on the interest itself (%)."""
+    return float(merged(project.cost_sheet, None).get("interest_gst_pct", 18.0))
 
 
-async def own_shares(db, case: PostSalesCase) -> dict[int, int]:
-    """Each stage's own-contribution share of the agreement cost (the OCR split: the own share is paid first,
-    from the earliest stages)."""
-    from app.api import ocr  # the OCR tab's own figures
+def simple(amount: float, pct: float, days: int) -> float:
+    """amount x rate / 365 x days (unrounded; rounded to the paisa per stage)."""
+    return amount * pct / 100 / 365 * days if amount > 0 and days > 0 else 0.0
 
-    s = await ocr.state(db, case, SimpleNamespace(id=0, role=None))
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
-    out, left = {}, int(s.get("own_required") or 0) if s.get("own_required") is not None else None
-    for i in sorted(ledger.schedule, key=lambda x: x.seq) if ledger else []:
-        if left is None:
-            out[i.seq] = i.amount
-        else:
-            out[i.seq] = min(i.amount, left)
-            left -= out[i.seq]
+
+def apply(
+    amount: int, gst: int, cons_unpaid: int, gst_unpaid: int, paid: int, is_gst: bool
+) -> tuple[int, int]:
+    """How one payment towards a stage splits: (consideration, GST). Proportional to the stage's own
+    consideration : GST ratio; a GST payment clears GST first. Never more than what's unpaid of either part."""
+    if is_gst:
+        g = min(gst_unpaid, paid)
+        c = min(cons_unpaid, paid - g)
+        return c, g
+    whole = amount + gst
+    c = round(paid * amount / whole) if whole else paid
+    g = paid - c
+    if c > cons_unpaid:  # one part is already settled: the rest goes to the other
+        g += c - cons_unpaid
+        c = cons_unpaid
+    if g > gst_unpaid:
+        c = min(cons_unpaid, c + g - gst_unpaid)
+        g = gst_unpaid
+    return c, g
+
+
+def stage_payments(
+    receipts: list[Receipt], as_of: date | None = None
+) -> dict[int, list[tuple[date, int, int, bool]]]:
+    """Confirmed payments matched to each stage, in date order: [(date, receipt id, amount, is GST payment)]."""
+    out: dict[int, list] = {}
+    for r in receipts:
+        if r.status != ReceiptStatus.confirmed or r.source == FundSource.interest:
+            continue
+        if as_of is not None and r.received_on > as_of:
+            continue
+        for a in r.allocations:
+            if a.stage_seq is not None:
+                out.setdefault(a.stage_seq, []).append(
+                    (r.received_on, r.id, a.amount, r.source == FundSource.gst)
+                )
+    for v in out.values():
+        v.sort()
     return out
 
 
-async def block(db, case: PostSalesCase, ledger: Ledger, before_seq: int, as_of: date) -> dict:
-    """Interest on the earlier stages (before `before_seq`) that are overdue on `as_of`."""
+def paid_split(amount: int, gst: int, pays: list[tuple[date, int, int, bool]]) -> tuple[int, int]:
+    """(consideration paid, GST paid) on a stage after these payments, the proportional way."""
+    cu, gu = amount, gst
+    for _, _, amt, is_gst in pays:
+        c, g = apply(amount, gst, cu, gu, amt, is_gst)
+        cu, gu = cu - c, gu - g
+    return amount - cu, gst - gu
+
+
+def stage_interest(item, pays, as_of: date, cons_pct: float, gst_pct: float) -> dict | None:
+    """Day-by-day interest on one stage from its due date to `as_of` (or until it was fully paid)."""
+    due = item.due_date
+    cu, gu = item.amount, item.gst
+    cons_i = gst_i = 0.0
+    segments = []
+    last = due
+    for when, _, amt, is_gst in pays:
+        if when > as_of:
+            break
+        if when > last and (cu > 0 or gu > 0):  # interest on what was unpaid until this payment
+            days = (when - last).days
+            ci, gi = simple(cu, cons_pct, days), simple(gu, gst_pct, days)
+            cons_i, gst_i = cons_i + ci, gst_i + gi
+            segments.append(
+                {
+                    "from": last.isoformat(),
+                    "to": when.isoformat(),
+                    "days": days,
+                    "cons_unpaid": cu,
+                    "gst_unpaid": gu,
+                    "cons_interest": round(ci, 2),
+                    "gst_interest": round(gi, 2),
+                }
+            )
+            last = when
+        c, g = apply(item.amount, item.gst, cu, gu, amt, is_gst)
+        cu, gu = cu - c, gu - g
+    if as_of > last and (cu > 0 or gu > 0):
+        days = (as_of - last).days
+        ci, gi = simple(cu, cons_pct, days), simple(gu, gst_pct, days)
+        cons_i, gst_i = cons_i + ci, gst_i + gi
+        segments.append(
+            {
+                "from": last.isoformat(),
+                "to": as_of.isoformat(),
+                "days": days,
+                "cons_unpaid": cu,
+                "gst_unpaid": gu,
+                "cons_interest": round(ci, 2),
+                "gst_interest": round(gi, 2),
+            }
+        )
+    if not segments:
+        return None
+    return {
+        "stage": item.name,
+        "seq": item.seq,
+        "due_date": due.isoformat(),
+        "days": sum(s["days"] for s in segments),
+        "own_unpaid": cu,  # consideration still unpaid today ("own" kept for the letter's columns)
+        "gst_unpaid": gu,
+        "own_interest": round(cons_i, 2),
+        "gst_interest": round(gst_i, 2),
+        "paid_late": cu == 0 and gu == 0,
+        "segments": segments,
+    }
+
+
+async def block(
+    db, case: PostSalesCase, ledger: Ledger, before_seq: int | None, as_of: date
+) -> dict:
+    """Interest on every stage that is past its due date on `as_of` (including ones since paid late), less
+    waivers and Interest receipts. `before_seq` is kept for callers; all overdue stages are included."""
     project = case.booking.project
     base, margin, gst_pct = rates(project)
-    own_pct = round(base + margin, 4)
-    own = await own_shares(db, case)
-    receipts = list(
-        await db.scalars(
-            select(Receipt).where(
-                Receipt.case_id == case.id,
-                Receipt.status == ReceiptStatus.confirmed,
-                Receipt.source.in_(payments.OWN),
-            )
-        )
-    )
-    own_paid: dict[int, int] = {}
-    gst_paid: dict[int, int] = {}  # by GST payments, which clear GST first
-    for r in receipts:
-        for a in r.allocations:
-            if a.stage_seq is not None:
-                own_paid[a.stage_seq] = own_paid.get(a.stage_seq, 0) + a.amount
-                if r.source == FundSource.gst:
-                    gst_paid[a.stage_seq] = gst_paid.get(a.stage_seq, 0) + a.amount
+    cons_pct = round(base + margin, 4)
+    tax = tax_rate(project)
+    receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
+    pays = stage_payments(receipts, as_of)
     from app.models.adjustment import Adjustment, AdjustmentStatus, AdjustmentTarget
     from app.services.adjustments import interest_waivers
 
@@ -90,46 +184,55 @@ async def block(db, case: PostSalesCase, ledger: Ledger, before_seq: int, as_of:
         )
     )
     rows = []
-    for i in sorted(ledger.schedule, key=lambda x: x.seq):
-        if (
-            i.seq >= before_seq
-            or not ledger_svc.is_due(i, as_of)
-            or not i.due_date
-            or i.due_date >= as_of
-        ):
+    for i in sorted(ledger.schedule if ledger else [], key=lambda x: x.seq):
+        if not i.due_date or i.due_date >= as_of or not ledger_svc.is_due(i, as_of):
             continue
-        days = (as_of - i.due_date).days
-        share = own.get(i.seq, i.amount)
-        p, g = payments.split(share, i.gst, own_paid.get(i.seq, 0), gst_paid.get(i.seq, 0))
-        own_unpaid = share - p  # own payments clear the consideration first, then GST
-        gst_unpaid = i.gst - g  # (GST payments: GST first)
-        if own_unpaid <= 0 and gst_unpaid <= 0:
+        row = stage_interest(i, pays.get(i.seq, []), as_of, cons_pct, gst_pct)
+        if row is None:
             continue
-        keep = 1 - waived.get(i.seq, 0.0) / 100  # an approved waiver takes a share off this stage
+        keep = 1 - waived.get(i.seq, 0.0) / 100
         if keep <= 0:
             continue
-        rows.append(
-            {
-                "stage": i.name,
-                "due_date": i.due_date.isoformat(),
-                "days": days,
-                "own_unpaid": own_unpaid,
-                "own_interest": round(simple(own_unpaid, own_pct, days) * keep, 2),
-                "gst_unpaid": gst_unpaid,
-                "gst_interest": round(simple(gst_unpaid, gst_pct, days) * keep, 2),
-                "waived_pct": round((1 - keep) * 100, 2),
-            }
-        )
-    total = round(sum(r["own_interest"] + r["gst_interest"] for r in rows), 2)
+        row["own_interest"] = round(row["own_interest"] * keep, 2)
+        row["gst_interest"] = round(row["gst_interest"] * keep, 2)
+        row["waived_pct"] = round((1 - keep) * 100, 2)
+        if row["own_interest"] + row["gst_interest"] > 0:
+            rows.append(row)
+    accrued = round(sum(r["own_interest"] + r["gst_interest"] for r in rows), 2)
+    received_gross = sum(
+        r.amount
+        for r in receipts
+        if r.source == FundSource.interest
+        and r.status == ReceiptStatus.confirmed
+        and r.received_on <= as_of
+    )
+    received = round(
+        received_gross / (1 + tax / 100), 2
+    )  # an Interest receipt includes GST on the interest
+    total = round(max(0.0, accrued - received), 2)
+    if total * (1 + tax / 100) < 1:  # less than a rupee left by rounding: settled
+        total = 0.0
+    gst_on = round(total * tax / 100, 2)
     return {
         "as_of": as_of.isoformat(),
-        "own_rate": own_pct,
+        "own_rate": cons_pct,
         "base_rate": base,
         "margin": margin,
         "gst_rate": gst_pct,
         "rows": rows,
-        "total": total,
+        "accrued": accrued,
+        "received": received,
+        "received_gross": received_gross,
+        "total": total,  # interest still to be paid, before GST on it
+        "gst_on_interest_rate": tax,
+        "gst_on_interest": gst_on,
+        "payable": round(total + gst_on, 2),
     }
+
+
+def rupees(x: float) -> int:
+    """Interest due in whole rupees (rounded)."""
+    return int(round(x))
 
 
 def note(b: dict) -> str:
@@ -138,8 +241,9 @@ def note(b: dict) -> str:
         return ""
     from app.services.comms import money
 
-    rupees = f"{money(int(b['total']))}.{int(round(b['total'] * 100)) % 100:02d}"
+    amt = b.get("payable", b["total"])
+    whole = f"{money(int(amt))}.{int(round(amt * 100)) % 100:02d}"
     return (
-        f" Interest of Rs {rupees} is also payable on earlier dues paid late "
-        f"(own contribution at {b['own_rate']:g}% a year, GST at {b['gst_rate']:g}% a year, per day of delay)."
+        f" Interest on delayed payment of Rs {whole} (including GST on the interest) is also payable "
+        f"(consideration at {b['own_rate']:g}% a year, GST at {b['gst_rate']:g}% a year, per day of delay)."
     )

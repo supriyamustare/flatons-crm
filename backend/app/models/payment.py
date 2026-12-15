@@ -50,6 +50,7 @@ class FundSource(enum.StrEnum):
     loan = "loan"  # disbursed by the lender
     gst = "gst"  # the customer's own money paid towards GST (clears a stage's GST before its principal)
     tds = "tds"  # tax deducted by the buyer (s.194-IA) and deposited with the government; see models/tds.py
+    interest = "interest"  # interest on delayed payment (with GST on it); not matched to stages, not part of the price
 
 
 class ReceiptStatus(enum.StrEnum):

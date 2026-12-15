@@ -52,6 +52,8 @@ def _amt(n: int) -> str:
 async def rows_for(db, r: Receipt) -> list[dict]:
     """This receipt by milestone. The column follows "Paid from": a GST payment is shown entirely under ST/GST;
     the customer's own funds, a loan disbursement or TDS entirely under Towards Consideration."""
+    if r.source == "interest":  # interest on delayed payment: its own column
+        return [{"name": "Interest on delayed payment", "cons": 0, "gst": 0, "interest": r.amount}]
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == r.case_id))
     stages = {i.seq: i for i in (ledger.schedule if ledger else [])}
     gst_payment = r.source == "gst"
@@ -109,6 +111,8 @@ async def context(db, case: PostSalesCase, r: Receipt, receipt_no: str) -> dict:
             if r.source == "gst"
             else "TDS u/s 194-IA deposited by the purchaser"
             if r.source == "tds"
+            else "Interest on delayed payment"
+            if r.source == "interest"
             else None,
             r.payer_name,
         ]
@@ -130,17 +134,17 @@ async def context(db, case: PostSalesCase, r: Receipt, receipt_no: str) -> dict:
                 "name": x["name"],
                 "cons": _amt(x["cons"]),
                 "gst": _amt(x["gst"]),
-                "interest": "0",
+                "interest": _amt(x.get("interest", 0)),
                 "admin": "0",
                 "gst_ab": "0",
-                "total": _amt(x["cons"] + x["gst"]),
+                "total": _amt(x["cons"] + x["gst"] + x.get("interest", 0)),
             }
             for x in rows
         ],
         "t": {
             "cons": _amt(sum(x["cons"] for x in rows)),
             "gst": _amt(sum(x["gst"] for x in rows)),
-            "interest": "0",
+            "interest": _amt(sum(x.get("interest", 0) for x in rows)),
             "admin": "0",
             "gst_ab": "0",
             "total": _amt(r.amount),

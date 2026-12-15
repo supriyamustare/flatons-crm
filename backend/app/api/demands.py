@@ -69,6 +69,8 @@ class DemandOut(BaseModel):
     stage_amount: int
     previous_dues: int
     total_due: int
+    interest_due: int = 0  # interest on delayed payment (incl. GST on it), as of creation / issue
+    revised_for: str | None = None  # "part_payment" (automatic) or "correction"
     demanded_on: date
     due_date: date
     status: DemandStatus
@@ -214,6 +216,8 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
                 stage_amount=d.stage_amount,
                 previous_dues=d.previous_dues,
                 total_due=d.total_due,
+                interest_due=d.interest_due,
+                revised_for=d.revised_for,
                 demanded_on=d.demanded_on,
                 due_date=d.due_date,
                 status=d.status,
@@ -548,13 +552,35 @@ async def do_issue(
         db, case.booking.project, issued_on, svc.due_days(case.booking.project)
     )  # moved off holidays by the business calendar
     ledger = await _ledger(db, case.id)
-    # interest on earlier dues paid late, as on the day it's sent
+    # interest on payments made late, as on the day it's sent
     interest = await demand_interest.block(db, case, ledger, d.stage_seq, issued_on)
+    d.interest_due = demand_interest.rupees(interest["payable"])
     if d.letter:
         d.letter = {**d.letter, "due_date": d.due_date.isoformat(), "interest": interest}
     for item in ledger.schedule:
         if item.seq in svc.stages_of(d):
+            # A revision after a part payment gives time to pay the rest, but interest keeps running from
+            # the stage's original due date, so that date stays.
+            if d.revised_for == "part_payment" and item.due_date is not None:
+                continue
             item.due_date = d.due_date
+    if (
+        d.supersedes_id
+    ):  # this replaces an earlier letter the customer has: cancel that one and tell them
+        old = await db.get(Demand, d.supersedes_id)
+        if old is not None and old.status == DemandStatus.issued:
+            why = (
+                f"Revised after a part payment; replaced by {svc.code(d)}"
+                if d.revised_for == "part_payment"
+                else f"Replaced by the corrected demand {svc.code(d)}"
+            )
+            old.status, old.cancel_reason, old.cancelled_by_id, old.cancelled_at = (
+                DemandStatus.cancelled,
+                why,
+                user.id,
+                datetime.now(UTC),
+            )
+            await svc.send_cancellation(db, case, old, why, svc.code(d))
     _log(
         db,
         case,
@@ -593,6 +619,7 @@ async def cancel(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "This demand is already cancelled"
         )
+    was_issued = d.status == DemandStatus.issued
     d.status, d.cancel_reason, d.cancelled_by_id, d.cancelled_at = (
         DemandStatus.cancelled,
         body.reason,
@@ -601,6 +628,7 @@ async def cancel(
     )
     await db.flush()
     details = {"demand": svc.code(d), "reason": body.reason}
+    new = None
     if body.reissue:
         new = await svc.new_demand(
             db,
@@ -615,7 +643,11 @@ async def cancel(
             covers=svc.stages_of(d),
         )
         if new:
+            new.revised_for = "correction"
             details["new_version"] = svc.code(new)
+    if was_issued:  # the customer had the letter: tell them, automatically, with its number
+        await svc.send_cancellation(db, case, d, body.reason, svc.code(new) if new else None)
+        details["customer_emailed"] = True
     _log(db, case, user, "demand_cancelled", request, details)
     await db.commit()
     return await summary(db, case, user)

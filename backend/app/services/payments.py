@@ -57,6 +57,8 @@ def position(ledger: Ledger, receipts: list[Receipt]) -> dict:
         "received_gst": sum(r.amount for r in confirmed if r.source == FundSource.gst),
         "loan_disbursed": sum(r.amount for r in confirmed if r.source == FundSource.loan),
         "pending": sum(r.amount for r in receipts if r.status == ReceiptStatus.recorded),
+        # interest on delayed payment: settles interest, not the flat's price (kept out of the totals above)
+        "interest_received": sum(r.amount for r in confirmed if r.source == FundSource.interest),
     }
 
 

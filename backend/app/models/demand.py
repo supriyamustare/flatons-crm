@@ -51,13 +51,16 @@ class Demand(TimestampMixin, Base):
         CheckConstraint(
             "(status = 'cancelled') = (cancel_reason IS NOT NULL)", name="cancel_needs_reason"
         ),
-        # one live demand per stage of a case (cancelled ones are kept as history)
+        # one live demand per stage of a case (cancelled ones are kept as history). A revision prepared after a
+        # part payment waits beside the demand it replaces until it's issued (one per demand, in the code).
         Index(
             "uq_demands_live_stage",
             "case_id",
             "stage_seq",
             unique=True,
-            postgresql_where=text("status <> 'cancelled'"),
+            postgresql_where=text(
+                "status <> 'cancelled' AND (revised_for IS NULL OR revised_for <> 'part_payment')"
+            ),
         ),
     )
 
@@ -118,5 +121,11 @@ class Demand(TimestampMixin, Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancel_reason: Mapped[str | None] = mapped_column(String(500))
     note: Mapped[str | None] = mapped_column(String(500))  # last return reason
+    # interest on delayed payment due with this demand (rupees, incl. GST on it), as of creation / issue
+    interest_due: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default="0", default=0
+    )
+    # why a new version was made: "part_payment" (automatic, keeps the stages' original due dates) or "correction"
+    revised_for: Mapped[str | None] = mapped_column(String(20))
     # Frozen at approval: everything the letter shows (the bank account number is kept encrypted)
     letter: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

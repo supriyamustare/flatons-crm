@@ -1,5 +1,6 @@
 """Interest on late payments, as in the company's formula sheet:
-own contribution unpaid x (8.95% + 2%) / 365 x days late; GST unpaid x 18% / 365 x days late."""
+consideration unpaid x (8.95% + 2%) / 365 x days late; GST unpaid x 18% / 365 x days late.
+On the whole stage (its share of the agreement value), day by day, with payments split proportionally."""
 
 from datetime import timedelta
 
@@ -18,8 +19,8 @@ case = test_ledger.case
 
 
 def test_the_formula_matches_the_sheet():
-    assert demand_interest.simple(300_000, 8.95 + 2, 15) == 1350.0  # sheet row 6
-    assert demand_interest.simple(15_000, 18, 15) == 110.96  # sheet row 11
+    assert round(demand_interest.simple(300_000, 8.95 + 2, 15), 2) == 1350.0  # sheet row 6
+    assert round(demand_interest.simple(15_000, 18, 15), 2) == 110.96  # sheet row 11
     assert demand_interest.simple(15_000, 18, 0) == 0.0 and demand_interest.simple(0, 18, 15) == 0.0
 
 
@@ -44,35 +45,56 @@ async def test_interest_on_an_overdue_earlier_stage(login_as, db, case):
     assert (
         row["days"] == 15 and row["own_unpaid"] == plinth.amount and row["gst_unpaid"] == plinth.gst
     )
-    assert row["own_interest"] == demand_interest.simple(plinth.amount, 10.95, 15)
-    assert row["gst_interest"] == demand_interest.simple(plinth.gst, 18, 15)
+    assert row["own_interest"] == round(demand_interest.simple(plinth.amount, 10.95, 15), 2)
+    assert row["gst_interest"] == round(demand_interest.simple(plinth.gst, 18, 15), 2)
     assert b["own_rate"] == 10.95 and b["gst_rate"] == 18
-    # the stage being demanded itself isn't late: no interest on it
-    assert all(
-        r["stage"] != "Plinth"
-        for r in (await demand_interest.block(db, c, ledger, plinth.seq, TODAY))["rows"]
-    )
+    # a stage not yet past its due date has no interest
+    assert [r["stage"] for r in b["rows"]] == ["Plinth"]
 
 
-async def test_own_payments_clear_the_consideration_first_then_gst(login_as, db, case):
+async def test_a_part_payment_stops_interest_on_what_it_paid_and_the_rest_runs_on(
+    login_as, db, case
+):
+    """Due 15 days ago; half paid 10 days ago (5 days late): interest on the whole for 5 days, then on the
+    unpaid half for 10. The payment covers consideration and GST in the stage's ratio."""
     fin, chk = await approved_ledger(login_as, case)
     ledger, plinth = await overdue_plinth(db, case)
-    part = plinth.amount - 100_000  # leaves Rs 1,00,000 of consideration and all the GST unpaid
+    whole = plinth.amount + plinth.gst
+    half = whole // 2
     r = (
         await fin.post(
             f"/api/post-sales/cases/{case}/receipts",
-            json=rec(part, ref="UTR-P", matches=[{"stage_seq": plinth.seq, "amount": part}]),
+            json={
+                **rec(half, ref="UTR-P", matches=[{"stage_seq": plinth.seq, "amount": half}]),
+                "received_on": (TODAY - timedelta(days=10)).isoformat(),
+            },
         )
     ).json()
-    await chk.post(f"/api/post-sales/cases/{case}/receipts/{r['receipts'][0]['id']}/confirm")
+    rid = next(x["id"] for x in r["receipts"] if x["reference"] == "UTR-P")
+    cf = await chk.post(f"/api/post-sales/cases/{case}/receipts/{rid}/confirm")
+    assert cf.status_code == 200, cf.text
     c = await db.get(PostSalesCase, case)
     row = next(
         x
-        for x in (await demand_interest.block(db, c, ledger, plinth.seq + 1, TODAY))["rows"]
+        for x in (await demand_interest.block(db, c, ledger, None, TODAY))["rows"]
         if x["stage"] == "Plinth"
     )
-    assert row["own_unpaid"] == 100_000 and row["gst_unpaid"] == plinth.gst
-    assert row["own_interest"] == 450.0  # 1,00,000 x 10.95% / 365 x 15
+    cons_paid = round(half * plinth.amount / whole)
+    gst_paid = half - cons_paid
+    cu, gu = plinth.amount - cons_paid, plinth.gst - gst_paid
+    assert (
+        row["own_unpaid"] == cu and row["gst_unpaid"] == gu
+    )  # proportional, not consideration first
+    assert row["own_interest"] == round(
+        demand_interest.simple(plinth.amount, 10.95, 5) + demand_interest.simple(cu, 10.95, 10), 2
+    )
+    assert row["gst_interest"] == round(
+        demand_interest.simple(plinth.gst, 18, 5) + demand_interest.simple(gu, 18, 10), 2
+    )
+    assert [(s["days"], s["cons_unpaid"]) for s in row["segments"]] == [
+        (5, plinth.amount),
+        (10, cu),
+    ]
 
 
 async def test_rates_come_from_the_project(login_as, db, case):
@@ -89,8 +111,8 @@ async def test_rates_come_from_the_project(login_as, db, case):
     await db.commit()
     b = await demand_interest.block(db, c, ledger, plinth.seq + 1, TODAY)
     assert b["own_rate"] == 11.5 and b["gst_rate"] == 12
-    assert b["rows"][0]["own_interest"] == demand_interest.simple(
-        b["rows"][0]["own_unpaid"], 11.5, 10
+    assert b["rows"][0]["own_interest"] == round(
+        demand_interest.simple(b["rows"][0]["own_unpaid"], 11.5, 10), 2
     )
 
 
@@ -142,5 +164,7 @@ async def test_the_letter_and_email_show_the_interest(login_as, db, case):
         )
     )
     assert (
-        "Interest of Rs " in msg.body and "10.95% a year" in msg.body and "18% a year" in msg.body
+        "Interest on delayed payment of Rs " in msg.body
+        and "10.95% a year" in msg.body
+        and "18% a year" in msg.body
     )

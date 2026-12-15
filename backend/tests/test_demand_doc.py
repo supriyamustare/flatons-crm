@@ -92,8 +92,11 @@ async def test_every_approved_demand_gets_the_letter_in_the_company_format(login
 
 
 def test_principal_and_gst_follow_the_ledger():
-    """(A) and (B): stages demanded so far, less payments, which clear a stage's principal first, then GST."""
+    """(A) and (B): stages demanded so far, less payments, each of which covers a stage's consideration and GST
+    in the stage's own ratio (a GST payment clears GST first)."""
     from types import SimpleNamespace as S
+
+    from app.models.payment import FundSource, ReceiptStatus
 
     stages = [
         S(seq=1, amount=1000, gst=50, demanded_on=TODAY, due_date=TODAY, trigger_type=None),
@@ -101,19 +104,33 @@ def test_principal_and_gst_follow_the_ledger():
         S(seq=3, amount=3000, gst=150, demanded_on=None, due_date=None, trigger_type=None),
     ]
     ledger = S(schedule=stages)
+
+    def pay(rid, source, **by_stage):
+        allocs = [S(stage_seq=int(k[1:]), amount=v) for k, v in by_stage.items()]
+        return S(
+            id=rid,
+            status=ReceiptStatus.confirmed,
+            source=source,
+            received_on=TODAY,
+            allocations=allocs,
+        )
+
     import app.services.demand_doc as m
 
-    orig_pos, orig_due = m.payments.position, m.ledger_svc.is_due
-    m.payments.position = lambda led, rec: {"paid_by_stage": {1: 1030, 2: 500}}
+    orig_due = m.ledger_svc.is_due
     m.ledger_svc.is_due = lambda i, d: i.demanded_on is not None
     try:
-        f = svc.figures(ledger, [], 2, TODAY)
+        f = svc.figures(ledger, [pay(1, FundSource.own, s1=1030, s2=500)], 2, TODAY)
+        g = svc.figures(
+            ledger, [pay(2, FundSource.gst, s2=100), pay(3, FundSource.own, s2=1000)], 2, TODAY
+        )
     finally:
-        m.payments.position, m.ledger_svc.is_due = orig_pos, orig_due
-    assert (
-        f["due"] == 3000 and f["received"] == 1500 and f["A"] == 1500
-    )  # stage 3 isn't demanded yet
-    assert f["cgst"] + f["sgst"] == 150 and f["gst_received"] == 30 and f["B"] == 120
+        m.ledger_svc.is_due = orig_due
+    # 1,030 on stage 1 = 981 + 49 GST (1000:50); 500 on stage 2 = 476 + 24 GST (2000:100). Stage 3 isn't demanded yet.
+    assert f["due"] == 3000 and f["received"] == 981 + 476 and f["A"] == 3000 - 1457
+    assert f["cgst"] + f["sgst"] == 150 and f["gst_received"] == 49 + 24 and f["B"] == 150 - 73
+    # a GST payment clears GST first; then 1,000 own funds can only go to consideration
+    assert g["gst_received"] == 100 and g["received"] == 1000 and g["B"] == 50
 
 
 async def test_sending_attaches_the_letter_made_as_of_that_day(login_as, db, case):
