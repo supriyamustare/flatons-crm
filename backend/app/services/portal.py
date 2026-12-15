@@ -111,7 +111,16 @@ async def payments_view(db, case: PostSalesCase) -> dict:
             "has_schedule": False,
             "receipts": shown_receipts,
             "headline": REFUND if refund_pending else NONE_DUE,
-            "total_paid": sum(r.amount for r in receipts if r.status == ReceiptStatus.confirmed),
+            "total_paid": sum(
+                r.amount
+                for r in receipts
+                if r.status == ReceiptStatus.confirmed and r.source.value != "interest"
+            ),
+            "interest_paid": sum(
+                r.amount
+                for r in receipts
+                if r.status == ReceiptStatus.confirmed and r.source.value == "interest"
+            ),
             "pending_reconciliation": pending_amount,
             "stages": [],
             "next_due": None,

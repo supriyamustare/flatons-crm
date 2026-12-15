@@ -61,7 +61,7 @@ async def conditions(db: AsyncSession, case: PostSalesCase) -> list[dict]:
     project, ledger, receipts, _, _ = await _parts(db, case)
     cfg = settings(project)
     agreement_value = ledger_svc.totals(ledger).agreement_value if ledger else 0
-    paid = sum(r.amount for r in receipts)
+    paid = sum(r.amount for r in receipts if r.source.value != "interest")
     need = int(Decimal(agreement_value) * Decimal(str(cfg["min_paid_pct"])) / 100)
     out = [
         {

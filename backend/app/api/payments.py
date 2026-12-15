@@ -83,6 +83,8 @@ class ReceiptIn(BaseModel):
             )
         if self.received_on > today():
             raise ValueError("The receipt date can't be in the future")
+        if self.source == FundSource.interest and self.matches:
+            raise ValueError("An interest payment isn't matched to stages or charges")
         return self
 
 
@@ -156,6 +158,8 @@ class ReceiptsOut(BaseModel):
     other_charges: list[HeadRow] = []
     balances: ledger_svc.Balances | None = None
     can_record: bool = False
+    # interest on delayed payment today: {accrued, received, total, gst_on_interest, payable}
+    interest: dict | None = None
 
 
 def rno(r: Receipt) -> str:
@@ -245,7 +249,9 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
                 from_booking=r.from_booking,
                 status=r.status,
                 matched=matched,
-                unapplied=r.amount - matched if r.status == ReceiptStatus.confirmed else 0,
+                unapplied=r.amount - matched
+                if r.status == ReceiptStatus.confirmed and r.source != FundSource.interest
+                else 0,
                 matches=[MatchOut.model_validate(a) for a in r.allocations],
                 recorded_by=brief(r.recorded_by_id),
                 recorded_at=r.created_at,
@@ -309,6 +315,9 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
         paid_other=pos["paid_other"],
         pending=pos["pending"],
     )
+    from app.services import demand_interest
+
+    b = await demand_interest.block(db, case, ledger, None, t)
     return ReceiptsOut(
         ledger_exists=True,
         receipts=out,
@@ -316,6 +325,17 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
         other_charges=heads,
         balances=bal,
         can_record=is_maker,
+        interest={
+            k: b[k]
+            for k in (
+                "accrued",
+                "received",
+                "received_gross",
+                "total",
+                "gst_on_interest",
+                "payable",
+            )
+        },
     )
 
 
@@ -410,7 +430,12 @@ async def add_receipt(
             f"A receipt with {body.mode.value.upper()} reference {body.reference} is already recorded",
         )
     r = Receipt(case_id=case.id, recorded_by_id=user.id, **body.model_dump(exclude={"matches"}))
-    r.allocations = _matches(ledger, receipts, body.amount, body.matches, None)
+    # Interest on delayed payment settles interest only: it isn't matched to the flat's stages or charges.
+    r.allocations = (
+        []
+        if body.source == FundSource.interest
+        else _matches(ledger, receipts, body.amount, body.matches, None)
+    )
     db.add(r)
     try:
         await db.flush()
@@ -453,6 +478,11 @@ async def rematch(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Only a receipt waiting for confirmation can be re-matched",
+        )
+    if r.source == FundSource.interest:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "An interest payment isn't matched to stages or charges",
         )
     ledger, receipts = await _load(db, case_id)
     r.allocations = _matches(ledger, receipts, r.amount, body, r.id)
@@ -498,6 +528,11 @@ async def confirm(
         datetime.now(UTC),
     )
     _log(db, case, user, "receipt_confirmed", request, {"receipt": rno(r), "amount": r.amount})
+    if r.source != FundSource.interest:  # a part payment: prepare revised demands for approval
+        from app.services import demands as demand_svc
+
+        await db.flush()
+        await demand_svc.revise_after_payment(db, case, r, user, today())
     from app.services import comms
 
     if r.source != FundSource.tds:  # a TDS credit isn't money received from the customer

@@ -85,6 +85,24 @@ npm run typecheck
 npm test
 ```
 
+## Interest on delayed payment, revisions and cancellations (Dec 2026)
+
+**How interest is calculated** (`services/demand_interest.py`; rates per project under Cost sheet settings):
+
+- Consideration unpaid × (base 8.95% + margin 2% = 10.95% a year) ÷ 365 × days late; GST unpaid × 18% a year ÷ 365 × days late (the formula sheet), plus GST on the interest itself (18%) on the demand letter.
+- **On the agreement value:** each stage's full amount and GST, whoever pays it. Own funds, GST payments, TDS and bank-loan disbursements all count, on the date received.
+- **Proportional split:** a payment covers a stage's consideration and GST in that stage's ratio (e.g. ₹1,57,500 against ₹3,00,000 + ₹15,000 GST leaves ₹1,50,000 + ₹7,500). A payment made "from GST" clears GST first. The TDS calculation keeps its own rule.
+- **Part payments:** interest runs day by day: on the full amount until a part payment, then on what's left (interest already earned on the paid part stays).
+- **Carried forward:** interest on a stage paid late stays payable, and shows on later demands, until it's paid with an Interest receipt (or waived with an approved waiver).
+
+**Receipts → Paid from → Interest on delayed payment:** settles interest (taken to include the GST on it); it isn't matched to stages and doesn't count as received towards the flat, an advance, or the agreement trigger. The Receipts tab shows **Interest due (incl. GST)**; the receipt letter shows it in the Interest column.
+
+**Demands** now carry their interest (`interest_due`, incl. GST on it, worked out when the demand is made and again when it's sent) and show the total with interest.
+
+**Part payment → revised demand:** when a receipt that pays towards an issued demand is confirmed and the demand isn't cleared, a revised version (DMD-00012 v2: what's still unpaid plus interest) is prepared and sent for approval (finance approvers are notified). Another part payment updates the same revision; paying in full withdraws it. When the revision is issued, the old letter is cancelled automatically and the customer is emailed. A revision keeps the stages' original due dates, so interest keeps running from them.
+
+**Cancelling a demand:** cancelling an issued demand emails the customer automatically (event **Demand cancelled**, with the demand number, its date and the reason, and the replacement's number if one follows). The template is added approved; edit it under Communications. Cancelling a demand the customer never received sends nothing. Migration `4ecf52550e63`.
+
 ## Malware scanning of uploads
 
 Every uploaded file (documents, KYC, receipts, TDS certificates, photos, evidence, change-request and ticket attachments, floor plans, bank statements) is checked **before it is stored or available to anyone** (spec: document upload step 3), and refused with a plain message if it fails:

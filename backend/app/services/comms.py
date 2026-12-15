@@ -110,6 +110,15 @@ EVENTS: dict[str, dict] = {
         "email": "Dear {customer},\n\nA payment of Rs {amount} for the {stage} stage of unit {unit} is due by {due_date}.{interest_note} The architect's certificate for the completed work is attached. Your demand letter will be shared with you securely by your relationship executive.\n\nRef {case_code}.\n{company}",
         "sms": "Dear {customer}, payment of Rs {amount} for {stage} (unit {unit}, {project}) is due by {due_date}. Ref {case_code}. -{company}",
     },
+    "demand_cancelled": {
+        "label": "Demand cancelled (sent automatically)",
+        "fields": ["demand_no", "demand_date", "stage", "reason", "replacement_note"],
+        "channels": ["email"],
+        "mandatory": True,
+        "transactional": True,
+        "subject": "{project} unit {unit}: demand {demand_no} cancelled",
+        "email": "Dear {customer},\n\nPlease note that demand letter {demand_no} dated {demand_date} for the {stage} stage of unit {unit} at {project} has been cancelled.\n\nReason: {reason}\n{replacement_note}\n\nIf you have any questions, please contact your relationship executive.\n\nRef {case_code}.\n{company}",
+    },
     "demand_follow_up": {
         "label": "Demand follow-up (sent by staff)",
         "fields": [

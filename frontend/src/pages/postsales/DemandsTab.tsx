@@ -76,8 +76,10 @@ export function DemandsTab({ caseId }: { caseId: number }) {
                   <p className="font-semibold">{d.demand_no} · {d.stage_name} <Badge tone={tone(d.status)}>{DEMAND_STATUS[d.status]}</Badge>
                     {d.status === "issued" && <> <Badge tone={d.payment === "overdue" ? "gold" : "neutral"}>{d.payment === "paid" ? "Paid" : d.payment === "overdue" ? "Overdue" : d.payment === "part paid" ? "Part paid" : "Unpaid"}</Badge> <DueBadge days={d.days_left} /></>}</p>
                   <p className="text-sm">Total due <b>{inr(d.total_due)}</b> {d.status !== "issued" && d.status !== "cancelled" && data.send_ready === false ? <>· <b>due date set when it’s sent</b></> : <>by <b>{d.due_date}</b></>} <span className="text-muted">(this stage {inr(d.stage_amount)}{d.previous_dues ? ` + earlier dues ${inr(d.previous_dues)}` : ""})</span></p>
+                  {(d.interest_due ?? 0) > 0 && <p className="text-sm">Interest on delayed payment <b>{inr(d.interest_due!)}</b> <span className="text-muted">(incl. GST on it) · total with interest {inr(d.total_due + d.interest_due!)}</span></p>}
+                  {d.revised_for === "part_payment" && d.status !== "cancelled" && <p className="text-xs font-medium text-forest-800">Revised after a part payment{d.note ? ` (${d.note.replace("Revised after part payment ", "")})` : ""}: when it’s sent, {d.supersedes} is cancelled and the customer is told.</p>}
                   <p className="text-xs text-muted">Demanded {d.demanded_on}{d.supersedes ? ` · replaces ${d.supersedes}` : ""}{d.submitted_by ? ` · submitted by ${d.submitted_by.full_name}` : ""}{d.approved_by ? ` · approved by ${d.approved_by.full_name}` : ""}{d.issued_by ? ` · issued by ${d.issued_by.full_name} (${ISSUE_LABELS[d.issue_method!]})` : ""}</p>
-                  {d.note && d.status === "draft" && <p className="text-xs text-danger">Returned: {d.note}</p>}
+                  {d.note && d.status === "draft" && d.revised_for !== "part_payment" && <p className="text-xs text-danger">Returned: {d.note}</p>}
                   {d.cancel_reason && <p className="text-xs text-danger">Cancelled: {d.cancel_reason}</p>}
                   {d.status === "issued" && d.issued_on && <DemandTimeline d={d} />}
                   {(d.follow_ups ?? []).length > 0 && <details className="text-xs"><summary className="cursor-pointer text-forest-800">Follow-up mails ({d.follow_ups!.length})</summary>
@@ -126,6 +128,7 @@ export function DemandsTab({ caseId }: { caseId: number }) {
               done(open.kind === "return" ? `${open.d.demand_no} returned to finance` : reissue ? `${open.d.demand_no} cancelled; a new version is drafted` : `${open.d.demand_no} cancelled`)); }}>
             <TextArea label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={500} autoFocus />
             {open.kind === "cancel" && <label className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-forest-900" checked={reissue} onChange={(e) => setReissue(e.target.checked)} />Draft a corrected new version</label>}
+            {open.kind === "cancel" && open.d.status === "issued" && <p className="text-xs text-muted">The customer has this letter, so they’ll be emailed automatically that {open.d.demand_no} is cancelled, with your reason{reissue ? " and that a revised demand will follow" : ""}.</p>}
             {open.kind === "cancel" && <p className="text-xs text-muted">The cancelled demand stays on record; nothing is overwritten.</p>}
             <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setOpen(null)}>Back</Button>
               <Button type="submit" variant={open.kind === "cancel" ? "danger" : "primary"} loading={act.isPending} disabled={reason.trim().length < 3}>{open.kind === "return" ? "Return" : "Cancel demand"}</Button></div>

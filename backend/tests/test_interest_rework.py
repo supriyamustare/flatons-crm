@@ -1,0 +1,216 @@
+"""The interest and demand changes of 15 Dec 2026:
+1. interest on the agreement value (the whole stage, whoever pays it); 2. payments split proportionally;
+3. part payments: interest runs on the rest; 4. interest stays until paid; 5. cancellation emailed;
+6. a revised demand after a part payment, for approval; 7. Interest receipts."""
+
+from datetime import timedelta
+
+from sqlalchemy import select
+
+from app.models import Notification, PostSalesCase, Role
+from app.models.comms import CommMessage, CommTemplate
+from app.models.demand import Demand, DemandStatus
+from app.models.ledger import Ledger
+from app.models.postsales import CustomerProfile
+from app.services import demand_interest, mis
+from tests import test_ledger
+from tests.test_demand_interest import overdue_plinth
+from tests.test_demands import approved_ledger
+from tests.test_followups import issued_demand
+from tests.test_ledger import TODAY
+from tests.test_payments import rec
+
+case = test_ledger.case
+URL = "/api/post-sales/cases/{}/receipts"
+
+
+async def pay(fin, chk, case_id, amount, ref, stage=None, days_ago=0, source="own"):
+    body = {
+        **rec(amount, ref=ref),
+        "received_on": (TODAY - timedelta(days=days_ago)).isoformat(),
+        "source": source,
+    }
+    if stage is not None:
+        body["matches"] = [{"stage_seq": stage, "amount": amount}]
+    r = await fin.post(URL.format(case_id), json=body)
+    assert r.status_code == 201, r.text
+    rid = next(x["id"] for x in r.json()["receipts"] if x["reference"] == ref.upper())
+    c = await chk.post(f"{URL.format(case_id)}/{rid}/confirm")
+    assert c.status_code == 200, c.text
+    return rid
+
+
+async def test_interest_is_on_the_whole_stage_even_with_a_home_loan(login_as, db, case):
+    await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)
+    ledger.loan_sanctioned = (
+        5_000_000  # most of the price is the bank's: the stage still attracts interest in full
+    )
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    row = (await demand_interest.block(db, c, ledger, None, TODAY))["rows"][0]
+    assert row["own_unpaid"] == plinth.amount and row["own_interest"] == round(
+        demand_interest.simple(plinth.amount, 10.95, 15), 2
+    )
+
+
+async def test_interest_stays_after_a_late_payment_until_an_interest_receipt_clears_it(
+    login_as, db, case
+):
+    fin, chk = await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)
+    await pay(
+        fin, chk, case, plinth.amount + plinth.gst, "UTR-FULL", plinth.seq, days_ago=5
+    )  # 10 days late
+    c = await db.get(PostSalesCase, case)
+    b = await demand_interest.block(db, c, ledger, None, TODAY)
+    row = b["rows"][0]
+    want = round(demand_interest.simple(plinth.amount, 10.95, 10), 2) + round(
+        demand_interest.simple(plinth.gst, 18, 10), 2
+    )
+    assert row["paid_late"] and row["own_unpaid"] == 0 and row["days"] == 10
+    assert b["total"] == round(want, 2) and b["payable"] == round(b["total"] * 1.18, 2)
+    # an interest payment isn't matched to stages; it settles the interest (including GST on it)
+    bad = await fin.post(
+        URL.format(case),
+        json={
+            **rec(100, ref="UTR-X"),
+            "source": "interest",
+            "matches": [{"stage_seq": plinth.seq, "amount": 100}],
+        },
+    )
+    assert bad.status_code == 422 and "interest payment" in bad.text
+    before = (await fin.get(URL.format(case))).json()["balances"]
+    await pay(fin, chk, case, int(round(b["payable"])), "UTR-INT", source="interest")
+    after = (await fin.get(URL.format(case))).json()
+    assert (
+        after["balances"]["received"] == before["received"]
+        and after["balances"]["unapplied"] == before["unapplied"]
+    )
+    assert next(x for x in after["receipts"] if x["reference"] == "UTR-INT")["matches"] == []
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    b2 = await demand_interest.block(db, await db.get(PostSalesCase, case), ledger, None, TODAY)
+    assert b2["total"] <= 0.01 and b2["accrued"] == b["accrued"]
+
+
+async def customer_email(db, case_id):
+    """The customer's email, and the cancellation template (the migration adds it, approved)."""
+    from app.services import comms
+
+    p = await db.scalar(select(CustomerProfile).where(CustomerProfile.case_id == case_id))
+    p.email = "anita@example.com"
+    e = comms.EVENTS["demand_cancelled"]
+    db.add(
+        CommTemplate(
+            event="demand_cancelled",
+            channel="email",
+            version=1,
+            subject=e["subject"],
+            body=e["email"],
+            mandatory=True,
+            status="approved",
+        )
+    )
+    await db.commit()
+
+
+async def test_a_part_payment_prepares_a_revised_demand_for_approval(login_as, db, case):
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, total, seq = d.id, d.total_due, d.stage_seq
+    await customer_email(db, case)
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    stage = next(i for i in ledger.schedule if i.seq == seq)
+    stage.due_date = original_due = mis.today() - timedelta(
+        days=5
+    )  # already overdue when the part payment comes
+    await db.commit()
+    await pay(fin, chk, case, 100_000, "UTR-PART1", seq)
+    url = f"/api/post-sales/cases/{case}/demands"
+    ds = (await fin.get(url)).json()["demands"]
+    rev = next(x for x in ds if x["supersedes"] == f"DMD-{did:05d}")
+    assert (
+        rev["status"] == "pending_approval"
+        and rev["revised_for"] == "part_payment"
+        and rev["version"] == 2
+    )
+    assert (
+        rev["total_due"] == total - 100_000
+        and rev["note"] == "Revised after part payment " + rev["note"].split()[-1]
+    )
+    assert await db.scalar(select(Notification).where(Notification.type == "demand_revised"))
+    # a second part payment updates the same revision
+    await pay(fin, chk, case, 50_000, "UTR-PART2", seq)
+    ds = (await fin.get(url)).json()["demands"]
+    revs = [x for x in ds if x["supersedes"] == f"DMD-{did:05d}" and x["status"] != "cancelled"]
+    assert len(revs) == 1 and revs[0]["total_due"] == total - 150_000
+    # approve and send: the old letter is cancelled and the customer told; the stage's due date doesn't move
+    crm, _ = await login_as(Role.crm_manager)
+    await chk.post(f"{url}/{rev['id']}/approve")
+    r = await crm.post(f"{url}/{rev['id']}/issue", json={"method": "email"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert (await db.get(Demand, did)).status == DemandStatus.cancelled
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    assert (
+        next(i for i in ledger.schedule if i.seq == seq).due_date == original_due
+    )  # interest keeps running from here
+    msg = await db.scalar(select(CommMessage).where(CommMessage.event == "demand_cancelled"))
+    assert (
+        msg is not None
+        and f"DMD-{did:05d}" in msg.body
+        and "part payment" in msg.body
+        and f"DMD-{rev['id']:05d} v2" in msg.body
+    )
+
+
+async def test_paying_in_full_withdraws_the_waiting_revision(login_as, db, case):
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    stage_unpaid = d.stage_amount  # this demand's own stage (its total also carries earlier dues)
+    await pay(fin, chk, case, 100_000, "UTR-A", seq)
+    await pay(fin, chk, case, stage_unpaid - 100_000, "UTR-B", seq)
+    ds = (await fin.get(f"/api/post-sales/cases/{case}/demands")).json()["demands"]
+    rev = next(x for x in ds if x["supersedes"] == f"DMD-{did:05d}")
+    assert rev["status"] == "cancelled" and "paid in full" in rev["cancel_reason"]
+
+
+async def test_cancelling_an_issued_demand_emails_the_customer(login_as, db, case):
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did = d.id
+    await customer_email(db, case)
+    url = f"/api/post-sales/cases/{case}/demands"
+    r = await chk.post(
+        f"{url}/{did}/cancel", json={"reason": "Wrong stage amount", "reissue": True}
+    )
+    assert r.status_code == 200, r.text
+    msg = await db.scalar(select(CommMessage).where(CommMessage.event == "demand_cancelled"))
+    assert msg is not None and msg.status == "queued", getattr(msg, "reason", None)
+    assert f"DMD-{did:05d}" in msg.body and "Wrong stage amount" in msg.body and "v2" in msg.body
+    new = next(x for x in r.json()["demands"] if x["supersedes"] == f"DMD-{did:05d}")
+    assert new["revised_for"] == "correction"
+    # cancelling the not-yet-sent correction tells no one
+    await chk.post(f"{url}/{new['id']}/cancel", json={"reason": "Not needed", "reissue": False})
+    assert (
+        len(
+            list(
+                await db.scalars(select(CommMessage).where(CommMessage.event == "demand_cancelled"))
+            )
+        )
+        == 1
+    )
+
+
+async def test_demands_carry_their_interest(login_as, db, case):
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    stage = next(i for i in ledger.schedule if i.seq == seq)
+    stage.due_date = mis.today() - timedelta(days=20)  # long overdue now
+    await db.commit()
+    await pay(fin, chk, case, 10_000, "UTR-S", seq)
+    ds = (await fin.get(f"/api/post-sales/cases/{case}/demands")).json()["demands"]
+    rev = next(x for x in ds if x["supersedes"] == f"DMD-{did:05d}")
+    assert rev["interest_due"] > 0  # 20 days of interest on the stage, with GST on it

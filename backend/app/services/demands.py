@@ -141,6 +141,7 @@ async def new_demand(
     version: int = 1,
     supersedes: int | None = None,
     covers: list[int] | None = None,
+    revised_for: str | None = None,
 ) -> Demand | None:
     seqs = sorted(set(covers or [seq]))
     seq = seqs[-1]
@@ -151,6 +152,7 @@ async def new_demand(
     for s in seqs:  # every stage in it counts as demanded from now
         by_seq[s].demanded_on = by_seq[s].demanded_on or today
     stage, earlier = amounts(ledger, await receipts_for(db, case.id), seqs, today)
+    interest = await demand_interest.block(db, case, ledger, seq, today)
     d = Demand(
         case_id=case.id,
         stage_seq=seq,
@@ -165,6 +167,8 @@ async def new_demand(
         milestone_id=milestone_id,
         version=version,
         supersedes_id=supersedes,
+        interest_due=demand_interest.rupees(interest["payable"]),
+        revised_for=revised_for,
     )
     db.add(d)
     await db.flush()
@@ -180,6 +184,137 @@ async def new_demand(
 
 def code(d: Demand) -> str:
     return f"DMD-{d.id:05d}" + (f" v{d.version}" if d.version > 1 else "")
+
+
+async def refresh_figures(
+    db: AsyncSession, case: PostSalesCase, ledger: Ledger, d: Demand, today: date
+) -> None:
+    """Recompute what a not-yet-issued demand asks for: its stages still unpaid, earlier dues, and interest."""
+    stage, earlier = amounts(ledger, await receipts_for(db, case.id), stages_of(d), today)
+    interest = await demand_interest.block(db, case, ledger, d.stage_seq, today)
+    d.stage_amount, d.previous_dues, d.total_due = stage, earlier, stage + earlier
+    d.interest_due = demand_interest.rupees(interest["payable"])
+
+
+async def send_cancellation(
+    db: AsyncSession, case: PostSalesCase, d: Demand, reason: str, replacement: str | None
+) -> None:
+    """Tells the customer, by email and automatically, that an issued demand letter is cancelled."""
+    from app.services import comms
+
+    await comms.emit(
+        db,
+        "demand_cancelled",
+        case,
+        {
+            "demand_no": code(d),
+            "demand_date": (
+                d.issued_at.astimezone(timezone(timedelta(hours=5, minutes=30))).date()
+                if d.issued_at
+                else d.demanded_on
+            ).strftime("%d %b %Y"),
+            "stage": d.stage_name,
+            "reason": reason,
+            "replacement_note": f"A revised demand, {replacement}, replaces it and will reach you separately."
+            if replacement
+            else "",
+        },
+        f"{d.id}:cancelled",
+    )
+
+
+async def revise_after_payment(
+    db: AsyncSession, case: PostSalesCase, receipt: Receipt, actor: User | None, today: date
+) -> list[Demand]:
+    """After a part payment is confirmed: for each issued demand it paid towards but didn't clear, a revised
+    version (what's still unpaid plus interest) is prepared and sent for approval. An existing revision waiting
+    for approval is updated instead. A demand now fully paid has its waiting revision withdrawn."""
+    from app.models.user import LEDGER_CHECKERS
+    from app.services.notifications import notify
+
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
+    if ledger is None:
+        return []
+    paid_stages = {a.stage_seq for a in receipt.allocations if a.stage_seq is not None}
+    receipts = await receipts_for(db, case.id)
+    issued = list(
+        await db.scalars(
+            select(Demand)
+            .where(Demand.case_id == case.id, Demand.status == DemandStatus.issued)
+            .order_by(Demand.id)
+        )
+    )
+    made = []
+    for d in issued:
+        if not paid_stages & set(stages_of(d)):
+            continue
+        waiting = await db.scalar(
+            select(Demand).where(
+                Demand.supersedes_id == d.id,
+                Demand.status.in_(
+                    [DemandStatus.draft, DemandStatus.pending_approval, DemandStatus.approved]
+                ),
+            )
+        )
+        rno = f"RCT-{receipt.id:05d}"
+        if outstanding(ledger, receipts, d) == 0:
+            if waiting is not None and waiting.revised_for == "part_payment":
+                waiting.status, waiting.cancelled_at, waiting.cancel_reason = (
+                    DemandStatus.cancelled,
+                    datetime.now(UTC),
+                    f"Not needed: {code(d)} is now paid in full ({rno})",
+                )
+            continue
+        if waiting is not None:
+            await refresh_figures(db, case, ledger, waiting, today)
+            waiting.letter = None  # figures changed: the letter is made again when approved
+            if waiting.status == DemandStatus.approved:
+                waiting.status = (
+                    DemandStatus.pending_approval
+                )  # changed figures need approving again
+            waiting.note = f"Revised after part payment {rno}"
+            made.append(waiting)
+            continue
+        new = await new_demand(
+            db,
+            case,
+            ledger,
+            d.stage_seq,
+            actor,
+            today,
+            milestone_id=d.milestone_id,
+            version=d.version + 1,
+            supersedes=d.id,
+            covers=stages_of(d),
+            revised_for="part_payment",
+        )
+        if new is None:
+            continue
+        new.status, new.submitted_at = DemandStatus.pending_approval, datetime.now(UTC)
+        new.note = f"Revised after part payment {rno}"
+        cases.event(
+            db,
+            case,
+            "demand_revised",
+            actor,
+            {"demand": code(new), "replaces": code(d), "receipt": rno},
+        )
+        made.append(new)
+    if made:
+        approvers = await db.scalars(
+            select(User.id).where(User.is_active.is_(True), User.role.in_(LEDGER_CHECKERS))
+        )
+        for uid in set(approvers):
+            for n in made:
+                notify(
+                    db,
+                    user_id=uid,
+                    type="demand_revised",
+                    title=f"Revised demand to approve: {case.booking.customer_name or case.booking.lead.name}",
+                    body=f"{code(n)} after a part payment: Rs {n.total_due:,} still due plus Rs {n.interest_due:,} interest",
+                    link=f"/post-sales/{case.id}?tab=demands",
+                )
+    return made
 
 
 async def apply_milestone(

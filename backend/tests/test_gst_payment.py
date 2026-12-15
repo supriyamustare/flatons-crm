@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.models import PostSalesCase, Role
 from app.models.ledger import Ledger
 from app.models.payment import Receipt
-from app.services import demand_doc, payments, receipt_doc
+from app.services import demand_doc, demand_interest, payments, receipt_doc
 from tests import test_ledger
 from tests.test_ledger import PAID, TODAY, generated
 from tests.test_payments import rec, receipts
@@ -66,6 +66,9 @@ async def test_a_gst_payment_before_the_principal_counts_as_gst_received(login_a
     from app.services.demands import receipts_for
 
     f = demand_doc.figures(ledger0, await receipts_for(db, c.id), 3, TODAY)
-    # Booking GST (3,225) is still unpaid; Plinth's GST is paid by the GST payment
-    assert f["gst_received"] == 3_225
-    assert f["received"] == PAID  # only the booking amount counts towards principal
+    # Plinth's GST is paid by the GST payment (GST first); the booking payment covers the booking
+    # stage's consideration and GST in its own ratio (proportionally)
+    booking = next(i for i in ledger0.schedule if i.seq == 1)
+    cons, gst = demand_interest.paid_split(booking.amount, booking.gst, [(TODAY, 0, PAID, False)])
+    assert f["gst_received"] == 3_225 + gst
+    assert f["received"] == cons and cons + gst == PAID
