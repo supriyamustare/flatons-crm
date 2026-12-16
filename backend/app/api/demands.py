@@ -70,6 +70,9 @@ class DemandOut(BaseModel):
     previous_dues: int
     total_due: int
     interest_due: int = 0  # interest on delayed payment (incl. GST on it), as of creation / issue
+    interest_today: int | None = (
+        None  # for an issued demand: its interest (incl. GST on it) as of today
+    )
     revised_for: str | None = None  # "part_payment" (automatic) or "correction"
     demanded_on: date
     due_date: date
@@ -195,6 +198,11 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
         else {}
     )
     unpaid_now = svc.unpaid_by_stage(ledger, receipts)
+    today_interest = (
+        await demand_interest.block(db, case, ledger, None, t)
+        if any(d.status == DemandStatus.issued for d in rows)
+        else None
+    )
     out = []
     for d in rows:
         stage_out = sum(unpaid_now.get(s, 0) for s in svc.stages_of(d))
@@ -226,6 +234,11 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
                 if d.status == DemandStatus.issued and stage_out > 0
                 else None,
                 outstanding_now=stage_out,
+                interest_today=demand_interest.rupees(
+                    demand_interest.for_stages(today_interest, max(svc.stages_of(d)))
+                )
+                if today_interest is not None and d.status == DemandStatus.issued
+                else None,
                 note=d.note,
                 cancel_reason=d.cancel_reason,
                 issue_method=d.issue_method,
@@ -553,10 +566,6 @@ async def do_issue(
     )  # moved off holidays by the business calendar
     ledger = await _ledger(db, case.id)
     # interest on payments made late, as on the day it's sent
-    interest = await demand_interest.block(db, case, ledger, d.stage_seq, issued_on)
-    d.interest_due = demand_interest.rupees(interest["payable"])
-    if d.letter:
-        d.letter = {**d.letter, "due_date": d.due_date.isoformat(), "interest": interest}
     for item in ledger.schedule:
         if item.seq in svc.stages_of(d):
             # A revision after a part payment gives time to pay the rest, but interest keeps running from
@@ -564,6 +573,13 @@ async def do_issue(
             if d.revised_for == "part_payment" and item.due_date is not None:
                 continue
             item.due_date = d.due_date
+    # Interest is worked out after the stages take this letter's due date (a stage's provisional date from
+    # when its milestone was reached no longer counts), as on the day it's sent.
+    await db.flush()
+    interest = await demand_interest.block(db, case, ledger, d.stage_seq, issued_on)
+    d.interest_due = demand_interest.rupees(interest["payable"])
+    if d.letter:
+        d.letter = {**d.letter, "due_date": d.due_date.isoformat(), "interest": interest}
     if (
         d.supersedes_id
     ):  # this replaces an earlier letter the customer has: cancel that one and tell them
@@ -669,8 +685,24 @@ async def letter(case_id: int, did: int, request: Request, user: Viewer, db: DbS
         request=request,
     )
     await db.commit()
+    today_block = None
+    if d.status == DemandStatus.issued:
+        b = await demand_interest.block(db, case, await _ledger(db, case_id), None, today())
+        top = max(svc.stages_of(d))
+        rows = [r for r in b["rows"] if r["seq"] <= top]
+        if rows:
+            payable = demand_interest.for_stages(b, top)
+            tax = b["gst_on_interest_rate"]
+            today_block = {
+                **b,
+                "rows": rows,
+                "payable": payable,
+                "total": round(payable / (1 + tax / 100), 2),
+                "gst_on_interest": round(payable - payable / (1 + tax / 100), 2),
+            }
     return {
         **svc.readable(snap),
+        "interest_today": today_block,
         "status": d.status.value,
         "draft": d.status in (DemandStatus.draft, DemandStatus.pending_approval),
         "cancelled": d.status == DemandStatus.cancelled,
