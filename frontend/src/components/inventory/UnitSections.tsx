@@ -20,7 +20,7 @@ export interface CostSheet {
   ready: boolean; missing: string[]; project: string; developer_name: string; site_address: string; rera_number: string;
   unit_no: string; unit_label: string; carpet_sqft: number | null; chargeable_sqft: number | null; rate_psf: number | null;
   cost: number; gst_pct: number; gst: number; stages: { name: string; pct: number; amount: number; gst: number }[];
-  furnishing_per_sqft: number; furnishing: number; stamp_duty_pct: number; stamp_duty: number; registration_pct: number;
+  stamp_duty_pct: number; stamp_duty: number; registration_pct: number;
   registration_cap: number; registration: number; legal_charges: number; other_charges_label: string; other_charges: number;
   fees_total: number; grand_total: number; notes: string[]; signatory: string; overrides: Record<string, number | string>;
   customer: { name: string; applicant_name: string | null; mobile: string | null; email: string | null; address: string | null;
@@ -172,7 +172,6 @@ export function UnitCustomer({ unit }: { unit: Unit }) {
 
 const OVERRIDE_FIELDS: { key: string; label: string; hint?: string }[] = [
   { key: "chargeable_sqft", label: "Chargeable area (sq ft)", hint: "Leave empty to use the saleable area" },
-  { key: "furnishing_per_sqft", label: "Furnishing (₹ per sq ft)" },
   { key: "gst_pct", label: "GST (%)" },
   { key: "stamp_duty_pct", label: "Stamp duty (%)" },
   { key: "registration_pct", label: "Registration (%)" },
@@ -219,7 +218,7 @@ export function CostSheetEditDialog({ unit, onClose }: { unit: Unit; onClose: ()
           <p className="text-xs text-muted">Leave a field empty to use the project’s value (shown as the placeholder).</p>
           <div className="grid grid-cols-2 gap-3">
             {OVERRIDE_FIELDS.map((f) => {
-              const def = project ? ({ chargeable_sqft: "", furnishing_per_sqft: project.furnishing_per_sqft, gst_pct: project.gst_pct, stamp_duty_pct: project.stamp_duty_pct,
+              const def = project ? ({ chargeable_sqft: "", gst_pct: project.gst_pct, stamp_duty_pct: project.stamp_duty_pct,
                 registration_pct: project.registration_pct, registration_cap: project.registration_cap, legal_charges: project.legal_charges, other_charges: 0 } as Record<string, unknown>)[f.key] : "";
               return <TextInput key={f.key} label={f.label} inputMode="decimal" value={values[f.key]} placeholder={def === "" ? "" : String(def)}
                 hint={f.hint} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />;
@@ -275,7 +274,7 @@ export function BookingCosts({ unit }: { unit: Unit }) {
   });
   const c = sheet.data;
   const rows: [string, number | null | undefined][] = c ? [["Agreement cost", c.cost], ["Registration", c.registration], ["Stamp duty", c.stamp_duty], ["GST", c.gst],
-    ["Legal charges", c.legal_charges], ["Furnishing", c.furnishing], ...(c.other_charges ? [[c.other_charges_label || "Other charges", c.other_charges] as [string, number]] : [])] : [];
+    ["Legal charges", c.legal_charges], ...(c.other_charges ? [[c.other_charges_label || "Other charges", c.other_charges] as [string, number]] : [])] : [];
   return (
     <section aria-labelledby="bc-h" className="mt-3 rounded-lg bg-paper p-3">
       <div className="flex items-center justify-between"><h3 id="bc-h" className="text-sm font-semibold">Parking and booking costs</h3>

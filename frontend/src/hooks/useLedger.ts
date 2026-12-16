@@ -19,7 +19,7 @@ export interface Ledger {
 }
 export const AGREEMENT: ChargeHead[] = ["base_price", "floor_rise", "plc", "parking", "amenities", "discount"];
 export const STATUTORY: ChargeHead[] = ["stamp_duty", "registration"];
-export const OTHER: ChargeHead[] = ["legal", "furnishing", "maintenance_deposit", "society_formation", "other"];
+export const OTHER: ChargeHead[] = ["legal", "maintenance_deposit", "society_formation", "other"];
 export const STATUS_LABELS: Record<LedgerStatus, string> = { draft: "Draft", pending_approval: "Waiting for approval", approved: "Approved" };
 export const TRIGGER_LABELS: Record<Trigger, string> = { on_booking: "On booking", on_date: "On a date", on_milestone: "On a milestone" };
 

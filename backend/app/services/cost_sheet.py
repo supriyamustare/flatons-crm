@@ -3,11 +3,10 @@
   Cost of flat        = rate per sq ft x chargeable area (saleable/built-up, else carpet)
   GST                 = cost x GST % (shown per payment stage too)
   Payment stages      = cost x stage %, each with its GST
-  Furnishing          = chargeable area x furnishing rate per sq ft
   Stamp duty          = cost x stamp duty %, rounded UP to the next Rs 100
   Registration fees   = cost x registration %, capped (Rs 30,000)
   Legal charges       = fixed amount
-  Grand total         = cost + GST + furnishing + stamp duty + registration + legal + other charges
+  Grand total         = cost + GST + stamp duty + registration + legal + other charges
 
 The project holds the template; a unit may override any number (rate, area, charges, percentages).
 All money is whole rupees, rounded half up.
@@ -33,7 +32,6 @@ DEFAULT_TEMPLATE: dict[str, Any] = {
     "registration_pct": 1.0,
     "registration_cap": 30000,
     "legal_charges": 10000,
-    "furnishing_per_sqft": 0.0,
     "stages": [{"name": "Booking", "pct": 10}, {"name": "On agreement", "pct": 90}],
     "notes": [],
     "signatory": "",
@@ -45,7 +43,6 @@ UNIT_OVERRIDES = (
     "registration_pct",
     "registration_cap",
     "legal_charges",
-    "furnishing_per_sqft",
     "chargeable_sqft",
     "other_charges",
     "other_charges_label",
@@ -81,8 +78,6 @@ class CostSheet(BaseModel):
     gst_pct: float
     gst: int
     stages: list[Stage]
-    furnishing_per_sqft: float
-    furnishing: int
     stamp_duty_pct: float
     stamp_duty: int
     registration_pct: float
@@ -162,7 +157,6 @@ def compute(
         last = stages[-1]
         last.amount += cost - sum(st.amount for st in stages)
         last.gst += gst - sum(st.gst for st in stages)
-    furnishing = rupees(Decimal(str(area or 0)) * Decimal(str(t["furnishing_per_sqft"])))
     stamp = int(math.ceil(cost * float(t["stamp_duty_pct"]) / 100 / 100) * 100) if cost else 0
     registration = min(
         rupees(Decimal(cost) * Decimal(str(t["registration_pct"])) / 100),
@@ -187,8 +181,6 @@ def compute(
         gst_pct=gst_pct,
         gst=gst,
         stages=stages,
-        furnishing_per_sqft=float(t["furnishing_per_sqft"]),
-        furnishing=furnishing,
         stamp_duty_pct=float(t["stamp_duty_pct"]),
         stamp_duty=stamp,
         registration_pct=float(t["registration_pct"]),
@@ -201,7 +193,7 @@ def compute(
         parking_charges=parking if cost else 0,
         base_cost=base_cost,
         fees_total=fees,
-        grand_total=cost + gst + furnishing + fees + other,
+        grand_total=cost + gst + fees + other,
         notes=list(t["notes"]),
         signatory=t.get("signatory") or "",
         overrides={

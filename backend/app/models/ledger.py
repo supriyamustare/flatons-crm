@@ -45,7 +45,7 @@ class ChargeHead(enum.StrEnum):
     registration = "registration"
     # Other charges (outside the payment plan)
     legal = "legal"
-    furnishing = "furnishing"
+    furnishing = "furnishing"  # no longer used (removed Dec 2026); kept so old rows still read
     maintenance_deposit = "maintenance_deposit"
     society_formation = "society_formation"
     other = "other"
@@ -62,7 +62,6 @@ AGREEMENT_HEADS = (
 STATUTORY_HEADS = (ChargeHead.stamp_duty, ChargeHead.registration)
 OTHER_HEADS = (
     ChargeHead.legal,
-    ChargeHead.furnishing,
     ChargeHead.maintenance_deposit,
     ChargeHead.society_formation,
     ChargeHead.other,

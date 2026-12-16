@@ -78,7 +78,7 @@ describe("printed cost sheet", () => {
     ready: true, missing: [], project: "Habitat", developer_name: "Avnee Estates", site_address: "Kharadi, Pune", rera_number: "",
     unit_no: "1008", unit_label: "Habitat / Floor 10 / Unit 1008 / Studio", carpet_sqft: 159.31, chargeable_sqft: 267.7, rate_psf: 14000,
     cost: 3_747_800, gst_pct: 1, gst: 37_478, stages: [{ name: "Booking", pct: 10, amount: 374_780, gst: 3_748 }, { name: "Plinth", pct: 90, amount: 3_373_020, gst: 33_730 }],
-    furnishing_per_sqft: 413.79, furnishing: 110_772, stamp_duty_pct: 7, stamp_duty: 262_400, registration_pct: 1, registration_cap: 30000, registration: 30_000,
+    stamp_duty_pct: 7, stamp_duty: 262_400, registration_pct: 1, registration_cap: 30000, registration: 30_000,
     legal_charges: 10_000, other_charges_label: "Other charges", other_charges: 0, fees_total: 302_400, grand_total: 4_198_450,
     notes: ["Prices are subject to change without prior notice."], signatory: "Avnee representative", overrides: {},
     customer: { name: "Anita Desai", applicant_name: "Anita & Rohan Desai", mobile: "+919876543210", email: null, address: "Baner, Pune",

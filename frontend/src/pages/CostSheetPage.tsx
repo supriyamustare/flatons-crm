@@ -51,7 +51,6 @@ export function CostSheetPage() {
         </table>
 
         <table className="mt-4 w-full border-collapse"><tbody>
-          <tr><td className={td}>FURNISHING COST{s.furnishing_per_sqft ? ` (₹ ${s.furnishing_per_sqft} per Sq-Ft)` : ""}</td><td className={num}>{inr(s.furnishing)}</td><td className={td}></td></tr>
           <tr><td className={td}>STAMP DUTY @ {s.stamp_duty_pct}%</td><td className={num}>{inr(s.stamp_duty)}</td><td className={td}>On Registration</td></tr>
           <tr><td className={td}>Registration Fees @ {s.registration_pct}% (or {s.registration_cap.toLocaleString("en-IN")} max)</td><td className={num}>{inr(s.registration)}</td><td className={td}>On Registration</td></tr>
           <tr><td className={td}>LEGAL CHARGES</td><td className={num}>{inr(s.legal_charges)}</td><td className={td}>On Registration</td></tr>

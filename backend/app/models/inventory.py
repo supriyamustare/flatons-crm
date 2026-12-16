@@ -121,7 +121,7 @@ class Unit(TimestampMixin, Base):
     base_price: Mapped[int | None] = mapped_column(BigInteger)  # rupees
     # Rate per sq ft of saleable (built-up) area; when set, the asking price follows from it
     rate_psf: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
-    # Per-unit changes to the project's cost sheet (e.g. a different furnishing rate)
+    # Per-unit changes to the project's cost sheet (e.g. different legal charges)
     cost_sheet: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     current_asking_price: Mapped[int | None] = mapped_column(BigInteger)  # rupees
     # For resale units: where it is, e.g. "Wing B, 7th floor"

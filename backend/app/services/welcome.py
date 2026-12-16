@@ -66,7 +66,6 @@ async def welcome_context(db, case: PostSalesCase) -> dict:
         (f"Stamp duty {rs(sheet.stamp_duty)}", sheet.stamp_duty),
         (f"Registration {rs(sheet.registration)}", sheet.registration),
         (f"Legal charges {rs(sheet.legal_charges)}", sheet.legal_charges),
-        (f"Furnishing {rs(sheet.furnishing)}", sheet.furnishing),
         (f"{sheet.other_charges_label} {rs(sheet.other_charges)}", sheet.other_charges),
     ]
     parking_no = sheet.parking_no
