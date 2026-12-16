@@ -78,6 +78,7 @@ async def test_generate_from_the_cost_sheet(login_as, case):
         "legal": 10_000,
     }
     assert len(led["schedule"]) == 17 and led["schedule"][0]["name"] == "Booking"
+    assert "furnishing" not in led["head_labels"]  # furnishing charges were removed
     assert (
         led["schedule"][0]["trigger_type"] == "on_booking"
         and led["schedule"][0]["due_date"] == TODAY.isoformat()
@@ -271,6 +272,7 @@ async def test_an_admin_cannot_approve_what_they_submitted(login_as, case):
     [
         [{"head": "discount", "label": "Festive offer", "amount": 50_000}],
         [{"head": "parking", "label": "Parking", "amount": -1}],
+        [{"head": "furnishing", "label": "Furnishing", "amount": 50_000}],  # no longer used
     ],
 )
 async def test_charge_signs(login_as, case, bad):

@@ -19,7 +19,6 @@
     "registration_pct": 1.0,
     "registration_cap": 30000,
     "legal_charges": 10000,
-    "furnishing_per_sqft": 413.79,
     "stages": [
      {
       "name": "Booking",

@@ -9,7 +9,7 @@ beforeEach(() => vi.restoreAllMocks());
 
 const unit = { id: 7, unit_no: "1114", status: "available" } as never;
 const sheet = (over: Record<string, unknown> = {}) => ({ ready: true, cost: 3_525_000, base_cost: 3_225_000, parking_no: "P-12", parking_charges: 300_000, gst: 35_250, stamp_duty: 246_800,
-  registration: 30_000, legal_charges: 10_000, furnishing: 0, other_charges: 0, other_charges_label: "Other charges", grand_total: 3_847_050, overrides: { legal_charges: 10_000, parking_no: "P-12", parking_charges: 300_000 }, ...over });
+  registration: 30_000, legal_charges: 10_000, other_charges: 0, other_charges_label: "Other charges", grand_total: 3_847_050, overrides: { legal_charges: 10_000, parking_no: "P-12", parking_charges: 300_000 }, ...over });
 const files = [{ id: 3, title: "Signed cost sheet", file_name: "cs.pdf", uploaded_by: "Ravi", uploaded_at: "2026-11-27T05:00:00Z", url: "/api/units/files/3" }];
 
 describe("parking and booking costs on a flat", () => {
@@ -21,7 +21,7 @@ describe("parking and booking costs on a flat", () => {
     expect(sec).toHaveTextContent("Parking price₹ 3,00,000");
     const costs = within(sec).getByLabelText("Booking costs");
     const labels = within(costs).getAllByRole("term").map((t) => t.textContent);
-    expect(labels).toEqual(["Agreement cost", "Registration", "Stamp duty", "GST", "Legal charges", "Furnishing", "Total payable"]);
+    expect(labels).toEqual(["Agreement cost", "Registration", "Stamp duty", "GST", "Legal charges", "Total payable"]);
     expect(costs).toHaveTextContent("Stamp duty₹ 2,46,800"); expect(costs).toHaveTextContent("Total payable₹ 38,47,050");
     expect(sec).not.toHaveTextContent("Files for this flat"); expect(sec).not.toHaveTextContent("No files yet");
     expect(within(sec).queryByRole("button", { name: /Edit parking/ })).not.toBeInTheDocument();

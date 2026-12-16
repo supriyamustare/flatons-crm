@@ -32,15 +32,14 @@ def test_cost_sheet_matches_the_developers_sheet():
         rate_psf=14000,
         asking_price=None,
     )
-    assert (cs.cost, cs.gst, cs.furnishing, cs.stamp_duty, cs.registration, cs.legal_charges) == (
+    assert (cs.cost, cs.gst, cs.stamp_duty, cs.registration, cs.legal_charges) == (
         3_747_800,
         37_478,
-        110_772,
         262_400,
         30_000,
         10_000,
     )
-    assert cs.fees_total == 302_400 and cs.grand_total == 3_747_800 + 37_478 + 110_772 + 302_400
+    assert cs.fees_total == 302_400 and cs.grand_total == 3_747_800 + 37_478 + 302_400
     assert [s.name for s in cs.stages][:3] == ["Booking", "Registration", "Plinth"] and len(
         cs.stages
     ) == 17
@@ -90,9 +89,7 @@ async def test_loader_creates_habitat_and_optima_heights_and_is_safe_to_rerun(db
         "units_filled": 0,
     }
     habitat = await db.scalar(select(Project).where(Project.name == "Habitat"))
-    assert (
-        float(habitat.commission_pct) == 3.5 and habitat.cost_sheet["furnishing_per_sqft"] == 413.79
-    )
+    assert float(habitat.commission_pct) == 3.5 and "furnishing_per_sqft" not in habitat.cost_sheet
     counts = dict(
         (
             await db.execute(
@@ -162,17 +159,13 @@ async def test_unit_cost_sheet_edit_and_reset(login_as, unit):
     cs = (
         await mgr.put(
             f"/api/units/{uid}/cost-sheet",
-            json={"rate_psf": 14000, "legal_charges": 15000, "furnishing_per_sqft": 0},
+            json={"rate_psf": 14000, "legal_charges": 15000, "furnishing_per_sqft": 500},
         )
     ).json()
-    assert cs["cost"] == 4_066_440 and cs["legal_charges"] == 15_000 and cs["furnishing"] == 0
-    assert cs["overrides"] == {"legal_charges": 15000, "furnishing_per_sqft": 0}
+    assert cs["cost"] == 4_066_440 and cs["legal_charges"] == 15_000 and "furnishing" not in cs
+    assert cs["overrides"] == {"legal_charges": 15000}  # an old page sending furnishing is ignored
     reset = (await mgr.put(f"/api/units/{uid}/cost-sheet", json={})).json()
-    assert (
-        reset["legal_charges"] == 10_000
-        and reset["furnishing"] == round(290.46 * 413.79)
-        and reset["cost"] == 4_066_440
-    )
+    assert reset["legal_charges"] == 10_000 and reset["cost"] == 4_066_440
     docs, _ = await login_as(Role.docs)
     assert (await docs.get(f"/api/units/{uid}/cost-sheet")).status_code == 200
     assert (await docs.put(f"/api/units/{uid}/cost-sheet", json={})).status_code == 403

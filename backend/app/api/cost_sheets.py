@@ -42,6 +42,14 @@ class TemplateIn(BaseModel):
     """The project's cost sheet: shown on every unit's cost sheet unless the unit overrides a number."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_retired(cls, v):  # furnishing was removed (Dec 2026): ignore it from old pages
+        if isinstance(v, dict):
+            v = {k: x for k, x in v.items() if k != "furnishing_per_sqft"}
+        return v
+
     developer_name: Text | None = None
     site_address: Text | None = None
     rera_number: Annotated[PlainText, StringConstraints(max_length=80)] | None = None
@@ -50,7 +58,6 @@ class TemplateIn(BaseModel):
     registration_pct: Pct = 1.0
     registration_cap: Money = 30000
     legal_charges: Money = 10000
-    furnishing_per_sqft: Annotated[float, Field(ge=0, le=100_000)] = 0
     demand_due_days: Annotated[int, Field(ge=0, le=90)] = (
         15  # days to pay after a stage is demanded
     )
@@ -116,6 +123,14 @@ class UnitCostIn(BaseModel):
     """A unit's own numbers. Leave a field out (or null) to use the project's value."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_retired(cls, v):  # furnishing was removed (Dec 2026): ignore it from old pages
+        if isinstance(v, dict):
+            v = {k: x for k, x in v.items() if k != "furnishing_per_sqft"}
+        return v
+
     rate_psf: Annotated[Decimal, Field(gt=0, le=1_000_000, decimal_places=2)] | None = None
     chargeable_sqft: Annotated[float, Field(gt=0, le=100_000)] | None = None
     gst_pct: Pct | None = None
@@ -123,7 +138,6 @@ class UnitCostIn(BaseModel):
     registration_pct: Pct | None = None
     registration_cap: Money | None = None
     legal_charges: Money | None = None
-    furnishing_per_sqft: Annotated[float, Field(ge=0, le=100_000)] | None = None
     other_charges: Money | None = None
     other_charges_label: Annotated[PlainText, StringConstraints(max_length=80)] | None = None
     parking_no: Annotated[PlainText, StringConstraints(max_length=30)] | None = None

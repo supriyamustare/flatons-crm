@@ -9,7 +9,7 @@ import { api, errorMessage } from "../../lib/api";
 
 interface Template {
   developer_name: string | null; site_address: string | null; rera_number: string | null; signatory: string | null;
-  gst_pct: number; stamp_duty_pct: number; registration_pct: number; registration_cap: number; legal_charges: number; furnishing_per_sqft: number;
+  gst_pct: number; stamp_duty_pct: number; registration_pct: number; registration_cap: number; legal_charges: number;
   stages: { name: string; pct: number }[]; notes: string[]; demand_due_days: number;
   interest_base_pct?: number; interest_margin_pct?: number; gst_interest_pct?: number; interest_gst_pct?: number;
   agreement_min_paid_pct: number; agreement_requires_kyc: boolean; agreement_clauses: string[];
@@ -50,7 +50,6 @@ export function ProjectCostSheetDialog({ projectId, onClose }: { projectId: numb
           <TextInput label="Registration (%)" type="number" step="0.01" value={t.registration_pct} onChange={n("registration_pct")} />
           <TextInput label="Registration max (₹)" type="number" value={t.registration_cap} onChange={n("registration_cap")} />
           <TextInput label="Legal charges (₹)" type="number" value={t.legal_charges} onChange={n("legal_charges")} />
-          <TextInput label="Furnishing (₹/sq ft)" type="number" step="0.01" value={t.furnishing_per_sqft} onChange={n("furnishing_per_sqft")} />
           <TextInput label="Days to pay a demand" type="number" min={0} max={90} value={t.demand_due_days ?? 15} onChange={n("demand_due_days")} />
         </div>
         <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-3">

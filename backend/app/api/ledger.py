@@ -44,6 +44,8 @@ class ChargeIn(BaseModel):
 
     @model_validator(mode="after")
     def _sign(self) -> "ChargeIn":
+        if self.head == ChargeHead.furnishing:
+            raise ValueError("Furnishing charges are no longer used")
         if self.head == ChargeHead.discount and self.amount >= 0:
             raise ValueError("A discount must be a negative amount")
         if self.head != ChargeHead.discount and self.amount <= 0:
@@ -145,7 +147,7 @@ async def _ledger(db: DbSession, case_id: int) -> Ledger | None:
 
 
 async def _out(db: DbSession, case: PostSalesCase, ledger: Ledger | None, user: User) -> LedgerOut:
-    labels = {h.value: lbl for h, lbl in svc.HEAD_LABELS.items()}
+    labels = {h.value: lbl for h, lbl in svc.HEAD_LABELS.items() if h != ChargeHead.furnishing}
     if ledger is None:
         return LedgerOut(
             exists=False,
@@ -359,7 +361,6 @@ async def generate(case_id: int, request: Request, user: Maker, db: DbSession) -
                 (ChargeHead.stamp_duty, sheet.stamp_duty),
                 (ChargeHead.registration, sheet.registration),
                 (ChargeHead.legal, sheet.legal_charges),
-                (ChargeHead.furnishing, sheet.furnishing),
                 (ChargeHead.other, sheet.other_charges),
             ]
         )
