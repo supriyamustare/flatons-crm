@@ -230,6 +230,20 @@ async def block(
     }
 
 
+def for_stages(b: dict, upto_seq: int) -> float:
+    """Interest still to pay (incl. GST on it) on stages up to and including `upto_seq`, from a block.
+    Interest receipts settle the oldest stages' interest first."""
+    left = b["received"]
+    total = 0.0
+    for r in sorted(b["rows"], key=lambda r: r["seq"]):
+        x = r["own_interest"] + r["gst_interest"]
+        take = min(left, x)
+        left, x = left - take, x - take
+        if r["seq"] <= upto_seq:
+            total += x
+    return round(total * (1 + b["gst_on_interest_rate"] / 100), 2)
+
+
 def rupees(x: float) -> int:
     """Interest due in whole rupees (rounded)."""
     return int(round(x))

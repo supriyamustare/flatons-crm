@@ -139,15 +139,29 @@ async def test_the_letter_and_email_show_the_interest(login_as, db, case):
     pm, _ = await login_as(Role.project_manager)
     crm, _ = await login_as(Role.crm_manager)
     await register_agreement(db, case)
-    # Plinth went out earlier and is now 15 days late; then 1st Slab is demanded
+    # Plinth went out earlier in its own letter and is now 15 days late; then 1st Slab is demanded
     ledger, plinth = await overdue_plinth(db, case)
+    from app.models.demand import Demand, DemandStatus
+
+    db.add(
+        Demand(
+            case_id=case,
+            stage_seq=plinth.seq,
+            stage_name="Plinth",
+            stage_amount=plinth.amount + plinth.gst,
+            previous_dues=0,
+            total_due=plinth.amount + plinth.gst,
+            demanded_on=plinth.demanded_on,
+            due_date=plinth.due_date,
+            status=DemandStatus.issued,
+            covers=[plinth.seq],
+        )
+    )
+    await db.commit()
     m = (await report(pm, pid, name="1st Slab")).json()
     await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
     url = f"/api/post-sales/cases/{case}/demands"
-    # Plinth was never put in a demand here, so it goes into the same one
-    d = next(
-        x for x in (await fin.get(url)).json()["demands"] if x["stage_name"] == "Plinth + 1st Slab"
-    )
+    d = next(x for x in (await fin.get(url)).json()["demands"] if x["stage_name"] == "1st Slab")
     await fin.post(f"{url}/{d['id']}/submit")
     await chk.post(f"{url}/{d['id']}/approve")
     assert (await crm.post(f"{url}/{d['id']}/issue", json={"method": "email"})).status_code == 200

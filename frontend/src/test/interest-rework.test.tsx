@@ -76,3 +76,13 @@ describe("Demands: interest, revisions and cancellation", () => {
     expect(d).not.toHaveTextContent("a revised demand will follow");
   });
 });
+
+describe("Interest till today", () => {
+  it("an issued demand past its due date shows today's interest, not the figure from the day it was sent", async () => {
+    const issued = { ...base, payment: "overdue", interest_due: 0, interest_today: 900 };
+    mockApi(makeUser("finance"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": { demands: [issued], can_create: [], ledger_approved: true, readiness: { ready: true, missing: [] } } } });
+    renderApp("/post-sales/4?tab=demands");
+    const item = (await screen.findAllByRole("listitem")).find((li) => li.textContent?.includes("DMD-00007"))!;
+    expect(item).toHaveTextContent("Interest on delayed payment till today ₹ 900");
+  });
+});

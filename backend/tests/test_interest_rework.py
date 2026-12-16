@@ -214,3 +214,53 @@ async def test_demands_carry_their_interest(login_as, db, case):
     ds = (await fin.get(f"/api/post-sales/cases/{case}/demands")).json()["demands"]
     rev = next(x for x in ds if x["supersedes"] == f"DMD-{did:05d}")
     assert rev["interest_due"] > 0  # 20 days of interest on the stage, with GST on it
+
+
+async def test_interest_matches_the_hand_calculation_for_a_demand_past_its_due_date(
+    login_as, db, case
+):
+    """DMD-00053 (Sonal Rathore): unpaid slabs x 10.95% / 365 x days past the letter's due date, plus GST unpaid x 18%
+    / 365 x days, plus 18% GST on the interest. A stage's provisional date from when its milestone was reached must not
+    count once the letter gives it a due date."""
+    from tests.test_demands import BANK, LEGAL, project_id, register_agreement, report
+
+    fin, chk = await approved_ledger(login_as, case)
+    pid = await project_id(db, case)
+    admin, _ = await login_as(Role.admin)
+    await admin.put(f"/api/projects/{pid}/legal", json=LEGAL)
+    await admin.put(f"/api/projects/{pid}/bank", json=BANK)
+    site, _ = await login_as(Role.site)
+    crm, _ = await login_as(Role.crm_manager)
+    m = (await report(site, pid)).json()
+    await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
+    url = f"/api/post-sales/cases/{case}/demands"
+    d = (await fin.get(url)).json()["demands"][0]
+    await fin.post(f"{url}/{d['id']}/submit")
+    await chk.post(f"{url}/{d['id']}/approve")
+    await register_agreement(db, case)
+    # the milestone was reached long ago: the stage carries a provisional due date 10 days back
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    seq = d["stage_seq"]
+    stage = next(i for i in ledger.schedule if i.seq == seq)
+    stage.due_date = TODAY - timedelta(days=10)
+    await db.commit()
+    await crm.post(f"{url}/{d['id']}/issue", json={"method": "email"})
+    issued = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == d["id"])
+    assert (
+        issued["interest_due"] == 0
+    )  # not yet due on the letter's own date: no interest on the day it's sent
+    # five days past the letter's due date, nothing paid
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    stage = next(i for i in ledger.schedule if i.seq == seq)
+    stage.due_date = TODAY - timedelta(days=5)
+    await db.commit()
+    hand = (stage.amount * 0.1095 / 365 * 5) + (stage.gst * 0.18 / 365 * 5)
+    hand = round(round(hand, 2) * 1.18, 2)
+    row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == d["id"])
+    assert abs(row["interest_today"] - hand) <= 1, (row["interest_today"], hand)
+    letter = (await fin.get(f"{url}/{d['id']}/letter")).json()
+    assert (
+        abs(letter["interest_today"]["payable"] - hand) <= 0.02
+        and letter["interest_today"]["rows"][0]["days"] == 5
+    )
