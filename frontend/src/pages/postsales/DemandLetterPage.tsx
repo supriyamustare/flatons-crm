@@ -38,9 +38,9 @@ export function DemandLetterPage() {
           <table className="mt-2 w-full text-xs"><thead><tr className="text-muted">{["Stage", "Due on", "Days late", "Consideration unpaid", "Interest", "GST unpaid", "Interest"].map((h, i) => <th key={i} scope="col" className={`py-1 ${i >= 2 ? "text-right" : "text-left"} font-medium`}>{h}</th>)}</tr></thead>
             <tbody>{l.interest_today.rows.map((r) => <tr key={r.stage} className="border-t border-line"><td className="py-1">{r.stage}{r.paid_late ? " (paid late)" : ""}</td><td className="py-1">{day(r.due_date)}</td><td className="py-1 text-right">{r.days}</td>
               <td className="py-1 text-right tabular-nums">{inr(r.own_unpaid)}</td><td className="py-1 text-right tabular-nums">{paise(r.own_interest)}</td><td className="py-1 text-right tabular-nums">{inr(r.gst_unpaid)}</td><td className="py-1 text-right tabular-nums">{paise(r.gst_interest)}</td></tr>)}
-              <tr className="border-t border-line"><td className="py-1" colSpan={6}>Interest</td><td className="py-1 text-right tabular-nums">{paise(l.interest_today.total)}</td></tr>
-              <tr><td className="py-1" colSpan={6}>GST on the interest ({l.interest_today.gst_on_interest_rate}%)</td><td className="py-1 text-right tabular-nums">{paise(l.interest_today.gst_on_interest)}</td></tr>
-              <tr className="font-semibold"><td className="py-1" colSpan={6}>Total interest till today</td><td className="py-1 text-right tabular-nums">{paise(l.interest_today.payable)}</td></tr></tbody></table>
+              <tr className="border-t border-line"><td className="py-1" colSpan={6}>Interest on agreement value + interest on GST</td><td className="py-1 text-right tabular-nums">{paise(l.interest_today.total)}</td></tr>
+              <tr><td className="py-1" colSpan={6}>GST on interest ({l.interest_today.gst_on_interest_rate}% a year ÷ 365 × days late)</td><td className="py-1 text-right tabular-nums">{paise(l.interest_today.gst_on_interest)}</td></tr>
+              <tr className="font-semibold"><td className="py-1" colSpan={6}>Total dues towards interest till today</td><td className="py-1 text-right tabular-nums">{paise(l.interest_today.payable)}</td></tr></tbody></table>
         </section>
       )}
       <article aria-label="Demand letter" className="relative mx-auto max-w-3xl overflow-hidden bg-white p-10 text-[13px] leading-relaxed text-black shadow print:max-w-none print:p-0 print:shadow-none">
@@ -65,7 +65,7 @@ export function DemandLetterPage() {
         </tbody></table>
         {l.interest && l.interest.total > 0 && <section aria-label="Interest on delayed payment" className="mt-4">
           <p className="font-semibold">Interest on delayed payment</p>
-          <p className="text-xs">Consideration unpaid × {l.interest.own_rate}% a year ({l.interest.base_rate}% + {l.interest.margin}%) ÷ 365 × days late; GST unpaid × {l.interest.gst_rate}% a year ÷ 365 × days late, day by day: a part payment stops interest on the part paid from its date. Interest on a stage paid late stays payable until it’s paid. Calculated up to {day(l.interest.as_of)}.</p>
+          <p className="text-xs">Interest on agreement value = agreement value due × {l.interest.own_rate}% a year (highest MCLR {l.interest.base_rate}% + {l.interest.margin}%) ÷ 365 × days late; interest on GST = GST due × {l.interest.gst_rate}% ÷ 365 × days late; GST on interest = (both interests) × {l.interest.gst_on_interest_rate ?? 18}% ÷ 365 × days late. Day by day: a part payment stops interest on the part paid from its date. Interest on a stage paid late stays payable until it’s paid. Calculated up to {day(l.interest.as_of)}.</p>
           <table className="mt-1 w-full border-collapse text-xs"><thead><tr>
             {["Stage", "Due on", "Days late", "Consideration unpaid now", "Interest", "GST unpaid now", "Interest"].map((h, i) => <th key={i} scope="col" className={`${td} ${i >= 2 ? "text-right" : "text-left"} font-semibold`}>{h}</th>)}
           </tr></thead><tbody>
@@ -73,8 +73,10 @@ export function DemandLetterPage() {
               <td className={num}>{inr(r.own_unpaid)}</td><td className={num}>{paise(r.own_interest)}</td><td className={num}>{inr(r.gst_unpaid)}</td><td className={num}>{paise(r.gst_interest)}</td></tr>)}
             {(l.interest.received ?? 0) > 0 && <><tr><td className={td} colSpan={6}>Interest accrued</td><td className={num}>{paise(l.interest.accrued ?? l.interest.total)}</td></tr>
               <tr><td className={td} colSpan={6}>Less interest already paid</td><td className={num}>−{paise(l.interest.received!)}</td></tr></>}
-            <tr className="font-bold"><td className={td} colSpan={6}>Total interest payable</td><td className={num}>{paise(l.interest.total)}</td></tr>
-            {(l.interest.gst_on_interest ?? 0) > 0 && <tr><td className={td} colSpan={6}>GST on the interest ({l.interest.gst_on_interest_rate}%)</td><td className={num}>{paise(l.interest.gst_on_interest!)}</td></tr>}
+            <tr><td className={td} colSpan={6}>Interest on agreement value</td><td className={num}>{paise(l.interest.rows.reduce((a, r) => a + r.own_interest, 0) * (l.interest.accrued ? l.interest.total / l.interest.accrued : 1))}</td></tr>
+            <tr><td className={td} colSpan={6}>Interest on GST</td><td className={num}>{paise(l.interest.total - l.interest.rows.reduce((a, r) => a + r.own_interest, 0) * (l.interest.accrued ? l.interest.total / l.interest.accrued : 1))}</td></tr>
+            {(l.interest.gst_on_interest ?? 0) > 0 && <tr><td className={td} colSpan={6}>GST on interest ({l.interest.gst_on_interest_rate}% a year ÷ 365 × days late)</td><td className={num}>{paise(l.interest.gst_on_interest!)}</td></tr>}
+            <tr className="font-bold"><td className={td} colSpan={6}>Total dues towards interest</td><td className={num}>{paise(l.interest.payable ?? l.interest.total)}</td></tr>
             <tr className="font-bold"><td className={td} colSpan={6}>Total payable including interest</td><td className={num}>{paise(l.total_due + (l.interest.payable ?? l.interest.total))}</td></tr>
           </tbody></table>
         </section>}

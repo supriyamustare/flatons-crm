@@ -692,13 +692,15 @@ async def letter(case_id: int, did: int, request: Request, user: Viewer, db: DbS
         rows = [r for r in b["rows"] if r["seq"] <= top]
         if rows:
             payable = demand_interest.for_stages(b, top)
-            tax = b["gst_on_interest_rate"]
+            gross = sum(r["own_interest"] + r["gst_interest"] + r["gst_on_interest"] for r in rows)
+            share = payable / gross if gross else 0
+            interest = round(sum(r["own_interest"] + r["gst_interest"] for r in rows) * share, 2)
             today_block = {
                 **b,
                 "rows": rows,
                 "payable": payable,
-                "total": round(payable / (1 + tax / 100), 2),
-                "gst_on_interest": round(payable - payable / (1 + tax / 100), 2),
+                "total": interest,
+                "gst_on_interest": round(payable - interest, 2),
             }
     return {
         **svc.readable(snap),

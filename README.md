@@ -1192,3 +1192,8 @@ sudo systemctl status flatons-api flatons-worker flatons-beat
 sudo journalctl -u flatons-api -f        # live API logs
 sudo nginx -t && sudo systemctl reload nginx
 ```
+
+### Interest formulae (Interest_formulae.xlsx, Dec 2026)
+Per late stage: interest on agreement value = AV due × (highest MCLR + 2%) ÷ 365 × days late; interest on GST = GST due × 18% ÷ 365 × days late;
+GST on interest = (interest on AV + interest on GST) × 18% ÷ 365 × days late. Total dues towards interest = the sum of the three.
+Interest receipts settle these totals, oldest stage first. Example: 5,00,000 for 5 days → 750.00 + 12.33 + 1.88 = 764.21.

@@ -56,10 +56,12 @@ describe("interest on the demand letter", () => {
     mockApi(makeUser("finance"), { get: { "/post-sales/cases/4/demands/9/letter": letter } });
     renderApp("/demand-letter/4/9");
     const sec = await screen.findByRole("region", { name: "Interest on delayed payment" });
-    expect(sec).toHaveTextContent("× 10.95% a year (8.95% + 2%) ÷ 365 × days late");
+    expect(sec).toHaveTextContent("agreement value due × 10.95% a year (highest MCLR 8.95% + 2%) ÷ 365 × days late");
     const row = within(sec).getByRole("row", { name: /4th Slab/ });
     expect(row).toHaveTextContent("15"); expect(row).toHaveTextContent("₹ 1,350.00"); expect(row).toHaveTextContent("₹ 110.96");
-    expect(within(sec).getByRole("row", { name: /Total interest payable/ })).toHaveTextContent("₹ 1,460.96");
+    expect(within(sec).getByRole("row", { name: /^Interest on agreement value/ })).toHaveTextContent("₹ 1,350.00");
+    expect(within(sec).getByRole("row", { name: /^Interest on GST/ })).toHaveTextContent("₹ 110.96");
+    expect(within(sec).getByRole("row", { name: /Total dues towards interest/ })).toHaveTextContent("₹ 1,460.96");
     expect(within(sec).getByRole("row", { name: /Total payable including interest/ })).toHaveTextContent("₹ 12,35,210.96");
   });
 });
