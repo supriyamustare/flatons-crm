@@ -25,7 +25,11 @@ def test_the_formula_matches_the_sheet():
 
 
 async def overdue_plinth(db, case_id, days=15):
-    """Plinth demanded and past its due date by `days`."""
+    """Plinth demanded and past its due date by `days`, under an agreement registered long before."""
+    from app.models.agreement import Agreement
+
+    if not await db.scalar(select(Agreement).where(Agreement.case_id == case_id)):
+        await register_agreement(db, case_id, on=TODAY - timedelta(days=days + 90))
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case_id))
     plinth = next(i for i in ledger.schedule if i.name == "Plinth")
     plinth.demanded_on, plinth.due_date = (
@@ -138,7 +142,7 @@ async def test_the_letter_and_email_show_the_interest(login_as, db, case):
     await admin.put(f"/api/projects/{pid}/bank", json=BANK)
     pm, _ = await login_as(Role.project_manager)
     crm, _ = await login_as(Role.crm_manager)
-    await register_agreement(db, case)
+    await register_agreement(db, case, on=TODAY - timedelta(days=90))  # agreed well before
     # Plinth went out earlier in its own letter and is now 15 days late; then 1st Slab is demanded
     ledger, plinth = await overdue_plinth(db, case)
     from app.models.demand import Demand, DemandStatus

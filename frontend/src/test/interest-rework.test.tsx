@@ -86,3 +86,20 @@ describe("Interest till today", () => {
     expect(item).toHaveTextContent("Interest on delayed payment till today ₹ 900");
   });
 });
+
+describe("interest starts at the agreement", () => {
+  it("says so on the letter and shows when a stage's interest started", async () => {
+    const letter = { demand_no: "DMD-00070", case_code: "PSC-00070", booking_code: "BKG-00070", customer: "Ankur Raj", co_applicants: null, address: "Pune",
+      project: "Habitat", unit_no: "A-101", agreed_price: 5_000_000, stage: "Plinth", stage_base: 100_000, stage_gst: 0, stage_amount: 100_000, previous_dues: 0,
+      total_due: 100_000, demanded_on: "2026-12-17", due_date: "2027-01-01", notes: [], status: "issued", draft: false, cancelled: false, cancel_reason: null, version: 1,
+      developer: { name: "Avnee Estates LLP", rera: null, address: null, gstin: null, signatory: null, designation: null },
+      bank: { name: null, holder: null, account: null, ifsc: null, branch: null },
+      interest: { as_of: "2026-12-17", own_rate: 10.95, base_rate: 8.95, margin: 2, gst_rate: 18, total: 300, accrued: 300, payable: 300.9, gst_on_interest: 0.9, gst_on_interest_rate: 18, agreement_on: "2026-12-07",
+        rows: [{ stage: "Plinth", due_date: "2026-11-17", interest_from: "2026-12-07", days: 10, own_unpaid: 100_000, own_interest: 300, gst_unpaid: 0, gst_interest: 0 }] } };
+    mockApi(makeUser("finance"), { get: { "/post-sales/cases/4/demands/9/letter": letter } });
+    renderApp("/demand-letter/4/9");
+    const sec = await screen.findByRole("region", { name: "Interest on delayed payment" });
+    expect(sec).toHaveTextContent("Interest counts only from the agreement date (7 December 2026), never before it.");
+    expect(within(sec).getByRole("row", { name: /Plinth/ })).toHaveTextContent("interest from 7 December 2026, the agreement date");
+  });
+});

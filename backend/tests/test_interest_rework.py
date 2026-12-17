@@ -238,7 +238,7 @@ async def test_interest_matches_the_hand_calculation_for_a_demand_past_its_due_d
     d = (await fin.get(url)).json()["demands"][0]
     await fin.post(f"{url}/{d['id']}/submit")
     await chk.post(f"{url}/{d['id']}/approve")
-    await register_agreement(db, case)
+    await register_agreement(db, case, on=TODAY - timedelta(days=90))  # agreed well before
     # the milestone was reached long ago: the stage carries a provisional due date 10 days back
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     seq = d["stage_seq"]
@@ -274,3 +274,45 @@ def test_the_formulae_sheet_example():
     gst = round(demand_interest.simple(5_000, 18, 5), 2)
     on = round(demand_interest.simple(av + gst, 18, 5), 2)
     assert (av, gst, on, round(av + gst + on, 2)) == (750.00, 12.33, 1.88, 764.21)
+
+
+async def test_no_interest_before_the_agreement(login_as, db, case):
+    """Ankur Raj: no interest until there is an agreement, and none on amounts that fell due before it;
+    only stages due after the agreement date carry interest."""
+    from app.models.agreement import Agreement
+
+    await approved_ledger(login_as, case)
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    plinth = next(i for i in ledger.schedule if i.name == "Plinth")
+    plinth.demanded_on, plinth.due_date = TODAY - timedelta(days=45), TODAY - timedelta(days=30)
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    b = await demand_interest.block(db, c, ledger, None, TODAY)
+    assert b["rows"] == [] and b["payable"] == 0 and b["agreement_on"] is None  # no agreement yet
+    # agreement registered 10 days ago: Plinth (and the booking amount) fell due before it, so no interest
+    db.add(Agreement(case_id=case, status="registered", registered_on=TODAY - timedelta(days=10)))
+    await db.commit()
+    b = await demand_interest.block(db, c, ledger, None, TODAY)
+    assert b["rows"] == [] and b["payable"] == 0
+    # on the agreement date itself: still none
+    plinth.due_date = TODAY - timedelta(days=10)
+    await db.commit()
+    assert (await demand_interest.block(db, c, ledger, None, TODAY))["rows"] == []
+
+
+async def test_a_stage_due_after_the_agreement_carries_interest(login_as, db, case):
+    from app.models.agreement import Agreement
+
+    await approved_ledger(login_as, case)
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    plinth = next(i for i in ledger.schedule if i.name == "Plinth")
+    plinth.demanded_on, plinth.due_date = TODAY - timedelta(days=20), TODAY - timedelta(days=5)
+    db.add(Agreement(case_id=case, status="registered", registered_on=TODAY - timedelta(days=30)))
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    b = await demand_interest.block(db, c, ledger, None, TODAY)
+    assert [r["stage"] for r in b["rows"]] == ["Plinth"]  # the booking amount, due before, has none
+    row = b["rows"][0]
+    assert row["days"] == 5 and row["own_interest"] == round(
+        demand_interest.simple(plinth.amount, 10.95, 5), 2
+    )
