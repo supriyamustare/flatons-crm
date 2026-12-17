@@ -1197,3 +1197,8 @@ sudo nginx -t && sudo systemctl reload nginx
 Per late stage: interest on agreement value = AV due × (highest MCLR + 2%) ÷ 365 × days late; interest on GST = GST due × 18% ÷ 365 × days late;
 GST on interest = (interest on AV + interest on GST) × 18% ÷ 365 × days late. Total dues towards interest = the sum of the three.
 Interest receipts settle these totals, oldest stage first. Example: 5,00,000 for 5 days → 750.00 + 12.33 + 1.88 = 764.21.
+
+### No interest before the agreement (Dec 2026)
+Interest runs only on stages whose due date falls after the agreement date (registration date, else execution date,
+else the agreement date marked on the booking). Amounts due on or before the agreement, such as the booking amount,
+never carry interest; with no agreement there is no interest at all.

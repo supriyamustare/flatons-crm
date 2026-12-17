@@ -11,8 +11,8 @@ interface Letter {
   demanded_on: string; due_date: string; notes: string[]; status: string; draft: boolean; cancelled: boolean; cancel_reason: string | null; version: number;
   developer: { name: string | null; rera: string | null; address: string | null; gstin: string | null; signatory: string | null; designation: string | null };
   bank: { name: string | null; holder: string | null; account: string | null; ifsc: string | null; branch: string | null };
-  interest?: { as_of: string; own_rate: number; base_rate: number; margin: number; gst_rate: number; total: number; accrued?: number; received?: number; gst_on_interest?: number; gst_on_interest_rate?: number; payable?: number;
-    rows: { paid_late?: boolean; stage: string; due_date: string; days: number; own_unpaid: number; own_interest: number; gst_unpaid: number; gst_interest: number }[] };
+  interest?: { as_of: string; own_rate: number; base_rate: number; margin: number; gst_rate: number; total: number; accrued?: number; received?: number; gst_on_interest?: number; gst_on_interest_rate?: number; payable?: number; agreement_on?: string | null;
+    rows: { paid_late?: boolean; stage: string; due_date: string; interest_from?: string; days: number; own_unpaid: number; own_interest: number; gst_unpaid: number; gst_interest: number }[] };
   interest_today?: { as_of: string; own_rate: number; gst_rate: number; total: number; gst_on_interest: number; gst_on_interest_rate: number; payable: number; rows: { stage: string; due_date: string; days: number; own_unpaid: number; gst_unpaid: number; own_interest: number; gst_interest: number; paid_late?: boolean }[] } | null;
 }
 const paise = (n: number) => `₹ ${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -65,11 +65,11 @@ export function DemandLetterPage() {
         </tbody></table>
         {l.interest && l.interest.total > 0 && <section aria-label="Interest on delayed payment" className="mt-4">
           <p className="font-semibold">Interest on delayed payment</p>
-          <p className="text-xs">Interest on agreement value = agreement value due × {l.interest.own_rate}% a year (highest MCLR {l.interest.base_rate}% + {l.interest.margin}%) ÷ 365 × days late; interest on GST = GST due × {l.interest.gst_rate}% ÷ 365 × days late; GST on interest = (both interests) × {l.interest.gst_on_interest_rate ?? 18}% ÷ 365 × days late. Day by day: a part payment stops interest on the part paid from its date. Interest on a stage paid late stays payable until it’s paid. Calculated up to {day(l.interest.as_of)}.</p>
+          <p className="text-xs">Interest on agreement value = agreement value due × {l.interest.own_rate}% a year (highest MCLR {l.interest.base_rate}% + {l.interest.margin}%) ÷ 365 × days late; interest on GST = GST due × {l.interest.gst_rate}% ÷ 365 × days late; GST on interest = (both interests) × {l.interest.gst_on_interest_rate ?? 18}% ÷ 365 × days late. No interest on amounts that fell due before the agreement date. Day by day: a part payment stops interest on the part paid from its date. Interest on a stage paid late stays payable until it’s paid. Interest counts only from the agreement date{l.interest.agreement_on ? ` (${day(l.interest.agreement_on)})` : ""}, never before it. Calculated up to {day(l.interest.as_of)}.</p>
           <table className="mt-1 w-full border-collapse text-xs"><thead><tr>
             {["Stage", "Due on", "Days late", "Consideration unpaid now", "Interest", "GST unpaid now", "Interest"].map((h, i) => <th key={i} scope="col" className={`${td} ${i >= 2 ? "text-right" : "text-left"} font-semibold`}>{h}</th>)}
           </tr></thead><tbody>
-            {l.interest.rows.map((r) => <tr key={r.stage}><td className={td}>{r.stage}{r.paid_late ? " (paid late)" : ""}</td><td className={td}>{day(r.due_date)}</td><td className={num}>{r.days}</td>
+            {l.interest.rows.map((r) => <tr key={r.stage}><td className={td}>{r.stage}{r.paid_late ? " (paid late)" : ""}</td><td className={td}>{day(r.due_date)}{r.interest_from && r.interest_from !== r.due_date ? ` (interest from ${day(r.interest_from)}, the agreement date)` : ""}</td><td className={num}>{r.days}</td>
               <td className={num}>{inr(r.own_unpaid)}</td><td className={num}>{paise(r.own_interest)}</td><td className={num}>{inr(r.gst_unpaid)}</td><td className={num}>{paise(r.gst_interest)}</td></tr>)}
             {(l.interest.received ?? 0) > 0 && <><tr><td className={td} colSpan={6}>Interest accrued</td><td className={num}>{paise(l.interest.accrued ?? l.interest.total)}</td></tr>
               <tr><td className={td} colSpan={6}>Less interest already paid</td><td className={num}>−{paise(l.interest.received!)}</td></tr></>}

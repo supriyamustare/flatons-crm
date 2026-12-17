@@ -29,7 +29,7 @@ async def issued_demand(login_as, db, case_id):
     d = (await fin.get(f"/api/post-sales/cases/{case_id}/demands")).json()["demands"][0]
     await fin.post(f"/api/post-sales/cases/{case_id}/demands/{d['id']}/submit")
     await chk.post(f"/api/post-sales/cases/{case_id}/demands/{d['id']}/approve")
-    await register_agreement(db, case_id)
+    await register_agreement(db, case_id, on=TODAY - timedelta(days=90))  # agreed well before
     await crm.post(
         f"/api/post-sales/cases/{case_id}/demands/{d['id']}/issue", json={"method": "email"}
     )

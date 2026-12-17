@@ -54,7 +54,7 @@ async def approved(login_as, db, case_id, name="Plinth"):
     await admin.put(f"/api/projects/{pid}/bank", json=BANK)
     pm, _ = await login_as(Role.project_manager)
     crm, _ = await login_as(Role.crm_manager)
-    await register_agreement(db, case_id)
+    await register_agreement(db, case_id, on=TODAY - timedelta(days=90))  # agreed well before
     m = (await report(pm, pid, name=name)).json()
     await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
     url = f"/api/post-sales/cases/{case_id}/demands"

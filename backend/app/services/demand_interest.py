@@ -100,13 +100,16 @@ def paid_split(amount: int, gst: int, pays: list[tuple[date, int, int, bool]]) -
     return amount - cu, gst - gu
 
 
-def stage_interest(item, pays, as_of: date, cons_pct: float, gst_pct: float) -> dict | None:
-    """Day-by-day interest on one stage from its due date to `as_of` (or until it was fully paid)."""
+def stage_interest(
+    item, pays, as_of: date, cons_pct: float, gst_pct: float, start: date | None = None
+) -> dict | None:
+    """Day-by-day interest on one stage from its due date (or `start`, the agreement date, if later) to
+    `as_of` (or until it was fully paid). Payments before the start just reduce what is unpaid."""
     due = item.due_date
     cu, gu = item.amount, item.gst
     cons_i = gst_i = 0.0
     segments = []
-    last = due
+    last = max(due, start) if start else due
     for when, _, amt, is_gst in pays:
         if when > as_of:
             break
@@ -149,6 +152,7 @@ def stage_interest(item, pays, as_of: date, cons_pct: float, gst_pct: float) -> 
         "stage": item.name,
         "seq": item.seq,
         "due_date": due.isoformat(),
+        "interest_from": (max(due, start) if start else due).isoformat(),
         "days": sum(s["days"] for s in segments),
         "own_unpaid": cu,  # consideration still unpaid today ("own" kept for the letter's columns)
         "gst_unpaid": gu,
@@ -159,12 +163,28 @@ def stage_interest(item, pays, as_of: date, cons_pct: float, gst_pct: float) -> 
     }
 
 
+async def agreement_date(db, case: PostSalesCase) -> date | None:
+    """The date interest can start from: the agreement's registration date (else its execution date),
+    else the agreement date recorded on the booking. None while there is no agreement."""
+    from app.models.agreement import Agreement, AgreementStatus
+
+    a = await db.scalar(
+        select(Agreement)
+        .where(Agreement.case_id == case.id, Agreement.status != AgreementStatus.cancelled)
+        .order_by(Agreement.id.desc())
+    )
+    if a is not None and (a.registered_on or a.executed_on):
+        return a.registered_on or a.executed_on
+    return case.booking.agreement_date
+
+
 async def block(
     db, case: PostSalesCase, ledger: Ledger, before_seq: int | None, as_of: date
 ) -> dict:
     """Interest on every stage that is past its due date on `as_of` (including ones since paid late), less
     waivers and Interest receipts. `before_seq` is kept for callers; all overdue stages are included."""
     project = case.booking.project
+    agreed_on = await agreement_date(db, case)
     base, margin, gst_pct = rates(project)
     cons_pct = round(base + margin, 4)
     tax = tax_rate(project)
@@ -185,10 +205,15 @@ async def block(
         )
     )
     rows = []
-    for i in sorted(ledger.schedule if ledger else [], key=lambda x: x.seq):
+    # No interest before the agreement: none at all until there is one, and then only on stages that
+    # fall due after the agreement date (demands raised once the agreement is done)
+    schedule = ledger.schedule if ledger and agreed_on and agreed_on < as_of else []
+    for i in sorted(schedule, key=lambda x: x.seq):
         if not i.due_date or i.due_date >= as_of or not ledger_svc.is_due(i, as_of):
             continue
-        row = stage_interest(i, pays.get(i.seq, []), as_of, cons_pct, gst_pct)
+        if i.due_date <= agreed_on:  # amounts due before (or on) the agreement never carry interest
+            continue
+        row = stage_interest(i, pays.get(i.seq, []), as_of, cons_pct, gst_pct, agreed_on)
         if row is None:
             continue
         keep = 1 - waived.get(i.seq, 0.0) / 100
@@ -229,6 +254,7 @@ async def block(
         "margin": margin,
         "gst_rate": gst_pct,
         "rows": rows,
+        "agreement_on": agreed_on.isoformat() if agreed_on else None,  # interest starts no earlier
         "accrued": accrued,
         "received": received,
         "received_gross": received_gross,
