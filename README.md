@@ -1198,10 +1198,13 @@ Per late stage: interest on agreement value = AV due × (highest MCLR + 2%) ÷ 3
 GST on interest = (interest on AV + interest on GST) × 18% ÷ 365 × days late. Total dues towards interest = the sum of the three.
 Interest receipts settle these totals, oldest stage first. Example: 5,00,000 for 5 days → 750.00 + 12.33 + 1.88 = 764.21.
 
-### No interest before the agreement (Dec 2026)
-Interest runs only on stages whose due date falls after the agreement date (registration date, else execution date,
-else the agreement date marked on the booking). Amounts due on or before the agreement, such as the booking amount,
-never carry interest; with no agreement there is no interest at all.
+### Interest starts at the agreement registration (Dec 2026, revised 18 Dec)
+No interest until the agreement is registered (Post-sales > Agreement, registration date: the same date demand
+letters can first be sent). After that every unpaid stage past its due date carries interest from its due date, or
+from the registration date if that is later, so an amount that fell due before the agreement and is still unpaid
+carries interest from the registration date. The emailed letter is filled after the stages take the letter's due
+date. To see how a demand's interest was worked out, on the server:
+`cd /home/crm/flatons-crm/backend && poetry run python -m app.services.interest_check DMD-00058`
 
 ### Corrected letters keep their interest; Interest in Centralize (Dec 2026)
 A corrected or revised letter no longer moves the due date of stages the customer already had in the letter it

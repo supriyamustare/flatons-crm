@@ -240,3 +240,22 @@ async def test_interest_shows_in_the_letter(login_as, db, case):
         and "8.95% + 2% = 10.95% per annum" in xml
         and "GST on interest @18%" in xml
     )
+
+
+async def test_the_sent_letter_counts_interest_from_its_own_due_date(login_as, db, case):
+    """The letter emailed is filled after the stages take the letter's due date: a slab whose milestone
+    was reached long ago (provisional due date already past) isn't charged interest on the day it's sent."""
+    import re
+
+    pid, crm, url, did = await approved(login_as, db, case, name="1st Slab")
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    slab = next(i for i in ledger.schedule if i.name == "1st Slab")
+    slab.demanded_on, slab.due_date = TODAY - timedelta(days=40), TODAY - timedelta(days=25)
+    await db.commit()
+    r = await crm.post(f"{url}/{did}/issue", json={"method": "email"})
+    assert r.status_code == 200, r.text
+    doc = await db.scalar(
+        select(DemandDoc).where(DemandDoc.demand_id == did).order_by(DemandDoc.version.desc())
+    )
+    t = " ".join(re.sub(r"<[^>]+>", " ", text_of(svc.path_of(doc.file_path))).split())
+    assert "Total Dues Towards Interest 0.00" in t, t[t.find("Interest on delayed") :][:300]

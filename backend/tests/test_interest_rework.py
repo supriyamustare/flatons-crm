@@ -277,27 +277,33 @@ def test_the_formulae_sheet_example():
 
 
 async def test_no_interest_before_the_agreement(login_as, db, case):
-    """Ankur Raj: no interest until there is an agreement, and none on amounts that fell due before it;
-    only stages due after the agreement date carry interest."""
+    """Ankur Raj: no interest until the agreement is registered; then an amount that fell due earlier and
+    is still unpaid carries interest from the registration date (not from its own due date)."""
     from app.models.agreement import Agreement
 
     await approved_ledger(login_as, case)
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     plinth = next(i for i in ledger.schedule if i.name == "Plinth")
     plinth.demanded_on, plinth.due_date = TODAY - timedelta(days=45), TODAY - timedelta(days=30)
-    await db.commit()
     c = await db.get(PostSalesCase, case)
-    b = await demand_interest.block(db, c, ledger, None, TODAY)
-    assert b["rows"] == [] and b["payable"] == 0 and b["agreement_on"] is None  # no agreement yet
-    # agreement registered 10 days ago: Plinth (and the booking amount) fell due before it, so no interest
-    db.add(Agreement(case_id=case, status="registered", registered_on=TODAY - timedelta(days=10)))
+    c.booking.agreement_date = TODAY - timedelta(
+        days=40
+    )  # marked "Agreement done" in pre-sales only
+    a = Agreement(case_id=case, status="execution_prep", executed_on=TODAY - timedelta(days=20))
+    db.add(a)
     await db.commit()
     b = await demand_interest.block(db, c, ledger, None, TODAY)
-    assert b["rows"] == [] and b["payable"] == 0
-    # on the agreement date itself: still none
-    plinth.due_date = TODAY - timedelta(days=10)
+    assert (
+        b["rows"] == [] and b["payable"] == 0 and b["agreement_on"] is None
+    )  # signed, not registered
+    assert b["no_interest_why"][plinth.seq].startswith("Agreement not registered yet")
+    # registered 10 days ago: Plinth (due 30 days ago, unpaid) carries 10 days' interest
+    a.status, a.registered_on = "registered", TODAY - timedelta(days=10)
     await db.commit()
-    assert (await demand_interest.block(db, c, ledger, None, TODAY))["rows"] == []
+    b = await demand_interest.block(db, c, ledger, None, TODAY)
+    row = next(r for r in b["rows"] if r["stage"] == "Plinth")
+    assert row["days"] == 10 and row["interest_from"] == (TODAY - timedelta(days=10)).isoformat()
+    assert row["own_interest"] == round(demand_interest.simple(plinth.amount, 10.95, 10), 2)
 
 
 async def test_a_stage_due_after_the_agreement_carries_interest(login_as, db, case):
@@ -405,3 +411,21 @@ async def test_the_repair_puts_back_a_due_date_a_correction_moved(login_as, db, 
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     assert next(i for i in ledger.schedule if i.seq == seq).due_date == original
     assert new["id"] != did
+
+
+async def test_the_interest_check_command_explains_a_demand(login_as, db, case):
+    from app.services import interest_check
+
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    lines = await interest_check.explain(db, did, mis.today())
+    text = "\n".join(lines)
+    assert f"DMD-{did:05d}" in lines[0] and "agreement registered on: 20" in text
+    assert "no interest: Not past its due date yet" in text  # sent today, due in 15 days
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    next(i for i in ledger.schedule if i.seq == seq).due_date = mis.today() - timedelta(days=5)
+    await db.commit()
+    text = "\n".join(await interest_check.explain(db, did, mis.today()))
+    assert "total dues towards interest now" in text and "Rs 0.00" not in text.split("now")[-1]
+    assert interest_check.demand_id("DMD-00058") == 58

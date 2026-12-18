@@ -164,8 +164,8 @@ def stage_interest(
 
 
 async def agreement_date(db, case: PostSalesCase) -> date | None:
-    """The date interest can start from: the agreement's registration date (else its execution date),
-    else the agreement date recorded on the booking. None while there is no agreement."""
+    """The date interest can start from: the agreement's registration date (Post-sales > Agreement), the
+    same date demand letters can first be sent. None until the agreement is registered."""
     from app.models.agreement import Agreement, AgreementStatus
 
     a = await db.scalar(
@@ -173,9 +173,7 @@ async def agreement_date(db, case: PostSalesCase) -> date | None:
         .where(Agreement.case_id == case.id, Agreement.status != AgreementStatus.cancelled)
         .order_by(Agreement.id.desc())
     )
-    if a is not None and (a.registered_on or a.executed_on):
-        return a.registered_on or a.executed_on
-    return case.booking.agreement_date
+    return a.registered_on if a is not None else None
 
 
 async def block(
@@ -205,13 +203,18 @@ async def block(
         )
     )
     rows = []
-    # No interest before the agreement: none at all until there is one, and then only on stages that
-    # fall due after the agreement date (demands raised once the agreement is done)
+    # No interest before the agreement is registered; after that, every unpaid stage past its due date
+    # carries interest from its due date or the registration date, whichever is later
     schedule = ledger.schedule if ledger and agreed_on and agreed_on < as_of else []
     why: dict[int, str] = {}  # stage seq -> why it carries no interest (shown on the demand)
     if ledger and not agreed_on:
         why = {
-            i.seq: "No agreement recorded yet: interest starts only after the agreement"
+            i.seq: "Agreement not registered yet: interest starts from the registration date"
+            for i in ledger.schedule
+        }
+    elif ledger and agreed_on >= as_of:
+        why = {
+            i.seq: f"Agreement registered on {agreed_on:%d %b %Y}: interest starts after that"
             for i in ledger.schedule
         }
     for i in sorted(schedule, key=lambda x: x.seq):
@@ -221,12 +224,9 @@ async def block(
         if i.due_date >= as_of:
             why[i.seq] = f"Not past its due date yet (due {i.due_date:%d %b %Y})"
             continue
-        if i.due_date <= agreed_on:  # amounts due before (or on) the agreement never carry interest
-            why[i.seq] = f"Fell due on or before the agreement date ({agreed_on:%d %b %Y})"
-            continue
         row = stage_interest(i, pays.get(i.seq, []), as_of, cons_pct, gst_pct, agreed_on)
         if row is None:
-            why[i.seq] = "Paid by its due date"
+            why[i.seq] = "Paid on time"
             continue
         keep = 1 - waived.get(i.seq, 0.0) / 100
         if keep <= 0:
