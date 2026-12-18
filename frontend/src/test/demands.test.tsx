@@ -208,6 +208,31 @@ describe("demand timeline and follow-up mails", () => {
     expect(await within(d).findByText("Version 2")).toBeInTheDocument();
   });
 
+  it("a sent demand's letter can be updated with today's interest and emailed", async () => {
+    const v = (version: number, source: string, as_of: string | null = null, sent = false) => ({ id: version, version, source, as_of, created_at: "2026-12-18T06:00:00Z", by: "Supriya Mustare",
+      sent_at: sent ? "2026-12-18T07:00:00Z" : null, sent_to: sent ? "anita@example.com" : null, sent_by: null,
+      url: `/api/post-sales/cases/4/demands/7/doc/${version}/download`, pdf_url: `/api/post-sales/cases/4/demands/7/doc/${version}/pdf`, pdf_error: null });
+    const st = (versions: unknown[], message?: string) => ({ demand_no: "DMD-00007", status: "issued", issued: true, template_available: true, editor_problem: null, can_edit: true, versions, message });
+    const { post } = mockApi(makeUser("crm_manager"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": ready, "/post-sales/cases/4/demands/7/doc": st([v(1, "template")]) },
+      post: { "/post-sales/cases/4/demands/7/doc/create": st([v(2, "interest", "2026-12-18"), v(1, "template")]),
+        "/post-sales/cases/4/demands/7/doc/2/send": st([v(2, "interest", "2026-12-18", true), v(1, "template")], "Sent to the customer: DMD-00007 with interest of Rs 493") } });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderApp("/post-sales/4");
+    const panel = await openDemands();
+    await userEvent.click(within(panel).getByRole("button", { name: "Letter" }));
+    const d = await screen.findByRole("dialog", { name: "Demand letter: DMD-00007" });
+    const box = await within(d).findByLabelText("Interest on delayed payment");
+    expect(within(box).queryByRole("button", { name: "Email to customer" })).not.toBeInTheDocument();
+    await userEvent.click(within(box).getByRole("button", { name: "Update with today’s interest" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/demands/7/doc/create", { replace: true, as_of_today: true }));
+    expect(await within(d).findByText("Interest till 18 Dec 2026")).toBeInTheDocument();
+    expect(within(d).getByText(/Version 2 · updated with interest till 18 Dec 2026/)).toBeInTheDocument();
+    await userEvent.click(within(box).getByRole("button", { name: "Email to customer" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/post-sales/cases/4/demands/7/doc/2/send", undefined));
+    expect(await within(d).findByText(/emailed to anita@example.com/)).toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: "Email to customer" })).not.toBeInTheDocument();  // sent once
+  });
+
   it("the demand letter's Word editor has Save but no Send (it goes out with the demand)", async () => {
     const DocEditor = vi.fn(() => ({ destroyEditor: vi.fn() }));
     (window as unknown as { DocsAPI: unknown }).DocsAPI = { DocEditor };

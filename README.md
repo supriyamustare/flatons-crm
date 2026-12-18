@@ -1212,3 +1212,9 @@ replaces, so interest keeps running from the first due date. Migration 7c2e9d4a1
 corrections moved. An issued demand with no interest says why (not yet due, due before the agreement, paid on time,
 waived, interest paid). Centralize has an Interest column (till today, incl. GST on it, less interest paid), also in
 its CSV export.
+
+### A sent demand letter updated with today's interest (18 Dec 2026)
+The Word/PDF letter is filled on the day it's sent, so section (C) shows only the interest due then (usually 0.00).
+Once its due date passes: Demands > Letter > "Update with today's interest" fills a new version as of today (interest
+on agreement value, on GST, GST on interest), and "Email to customer" sends that PDF (event demand_interest_update,
+template seeded approved by migration 8d3a5e6f2c10). The version first sent stays as it was.

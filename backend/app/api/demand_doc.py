@@ -8,6 +8,7 @@ server to server through signed links (/api/demand-doc-files)."""
 import asyncio
 import hashlib
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 import httpx
@@ -37,6 +38,8 @@ DOCX = agr.DOCX
 class CreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     replace: bool = False
+    # an issued demand: fill the letter again with the interest on delayed payment till today
+    as_of_today: bool = False
 
 
 def code(d: Demand) -> str:
@@ -105,7 +108,9 @@ async def make_pdf(doc: DemandDoc) -> None:
         doc.pdf_error = f"The PDF couldn't be made ({type(exc).__name__}: {exc})"[:300]
 
 
-async def _new_version(db, d: Demand, data: bytes, source: str, by: int | None) -> DemandDoc:
+async def _new_version(
+    db, d: Demand, data: bytes, source: str, by: int | None, as_of=None
+) -> DemandDoc:
     n = (
         await db.scalar(select(func.max(DemandDoc.version)).where(DemandDoc.demand_id == d.id))
     ) or 0
@@ -117,6 +122,7 @@ async def _new_version(db, d: Demand, data: bytes, source: str, by: int | None) 
         file_path=svc.store(data),
         doc_key=uuid.uuid4().hex,
         created_by_id=by,
+        as_of=as_of,
     )
     db.add(doc)
     await db.flush()
@@ -124,7 +130,7 @@ async def _new_version(db, d: Demand, data: bytes, source: str, by: int | None) 
 
 
 async def generate(
-    db, case: PostSalesCase, d: Demand, by: int | None, as_of, due_on=None
+    db, case: PostSalesCase, d: Demand, by: int | None, as_of, due_on=None, source="template"
 ) -> DemandDoc | None:
     """Fill the company's demand format for this demand (a new version) and make its PDF."""
     tpl = svc.template_for(case.booking.project.name)
@@ -132,7 +138,7 @@ async def generate(
         return None
     ctx = await svc.context(db, case, d, as_of, due_on)
     doc = await _new_version(
-        db, d, await asyncio.to_thread(agr.svc.render, tpl, ctx), "template", by
+        db, d, await asyncio.to_thread(agr.svc.render, tpl, ctx), source, by, as_of
     )
     await db.commit()  # visible before the PDF is made (the editor fetches it by its link)
     await make_pdf(doc)
@@ -167,11 +173,13 @@ async def state(db, case: PostSalesCase, d: Demand, user: User) -> dict:
         "template_available": svc.template_for(case.booking.project.name) is not None,
         "editor_problem": agr.editor_problem(),
         "can_edit": user.role in EDITORS and live,
+        "issued": d.status == DemandStatus.issued,
         "versions": [
             {
                 "id": v.id,
                 "version": v.version,
                 "source": v.source,
+                "as_of": v.as_of,
                 "created_at": v.created_at,
                 "by": names.get(v.created_by_id),
                 "sent_at": v.sent_at,
@@ -214,9 +222,23 @@ async def create(
         )
     from app.api.demands import today
 
-    as_of = d.issued_at.date() if d.status == DemandStatus.issued and d.issued_at else today()
+    issued = d.status == DemandStatus.issued
+    if body.as_of_today and not issued:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Only a demand already sent can be updated with today's interest",
+        )
+    # An issued letter is filled as of the day it was sent, unless it's being updated with the interest
+    # on delayed payment till today (a new version; the one sent stays as it was).
+    as_of = today() if body.as_of_today or not (issued and d.issued_at) else d.issued_at.date()
     doc = await generate(
-        db, case, d, user.id, as_of, d.due_date if d.status == DemandStatus.issued else None
+        db,
+        case,
+        d,
+        user.id,
+        as_of,
+        d.due_date if issued else None,
+        "interest" if body.as_of_today else "template",
     )
     if doc is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "There's no demand format yet")
@@ -226,11 +248,82 @@ async def create(
         entity_type="postsales_case",
         entity_id=case.id,
         actor=user,
-        details={"demand": code(d), "version": doc.version},
+        details={"demand": code(d), "version": doc.version, "as_of": as_of.isoformat()},
         request=request,
     )
     await db.commit()
     return await state(db, case, d, user)
+
+
+@router.post("/{doc_id}/send")
+async def send(
+    case_id: int, did: int, doc_id: int, request: Request, user: Viewer, db: DbSession
+) -> dict:
+    """Email an issued demand's letter, updated with the interest on delayed payment till its date, to the
+    customer (the PDF of that version). The letter sent first stays as it was."""
+    _editor(user)
+    case, d = await _load(db, case_id, did)
+    if d.status != DemandStatus.issued:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Only a demand already sent can be sent again"
+        )
+    doc = await db.get(DemandDoc, doc_id)
+    if doc is None or doc.demand_id != d.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Letter version not found")
+    if doc.source != "interest":
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Send a version updated with today's interest (Update with today's interest)",
+        )
+    if not doc.pdf_path:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"The PDF of this version isn't ready ({doc.pdf_error or 'not made yet'}). Click Make PDF first.",
+        )
+    from app.models.ledger import Ledger
+    from app.services import comms, demand_interest
+    from app.services import demands as dsvc
+
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
+    b = await demand_interest.block(db, case, ledger, d.stage_seq, doc.as_of)
+    interest = demand_interest.rupees(demand_interest.for_stages(b, max(dsvc.stages_of(d))))
+    sent = await comms.emit(
+        db,
+        "demand_interest_update",
+        case,
+        {
+            "demand_no": code(d),
+            "stage": d.stage_name,
+            "as_of": doc.as_of.strftime("%d %b %Y"),
+            "interest": f"{interest:,}",
+        },
+        f"{d.id}:doc{doc.id}",
+        attachment=dsvc.demand_attachment(code(d), svc.path_of(doc.pdf_path), []),
+    )
+    if not sent:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Not sent: this version was already sent, or the customer has no email address",
+        )
+    doc.sent_at, doc.sent_to, doc.sent_by_id = (
+        datetime.now(UTC),
+        sent[0].recipient,
+        user.id,
+    )
+    log_audit(
+        db,
+        action="demand_doc.sent",
+        entity_type="postsales_case",
+        entity_id=case.id,
+        actor=user,
+        details={"demand": code(d), "version": doc.version, "interest": interest},
+        request=request,
+    )
+    await db.commit()
+    return {
+        **await state(db, case, d, user),
+        "message": f"Sent to the customer: {code(d)} with interest of Rs {interest:,}",
+    }
 
 
 @router.get("/editor")

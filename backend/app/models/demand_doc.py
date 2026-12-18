@@ -1,10 +1,11 @@
 """A demand letter (Demand & Tax Invoice) as a Word document: filled from the company format, reviewed in the Word editor, sent to the
 customer as a PDF. Every save is a new version; nothing is overwritten."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
@@ -30,7 +31,10 @@ class DemandDoc(Base):
         BigInteger, ForeignKey("postsales_cases.id", ondelete="CASCADE"), nullable=False, index=True
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False)
-    source: Mapped[str] = mapped_column(String(10), nullable=False)  # template / edited
+    source: Mapped[str] = mapped_column(String(10), nullable=False)  # template / edited / interest
+    # the date the figures are worked out on; an "interest" version: an issued letter updated with the
+    # interest on delayed payment till that day
+    as_of: Mapped[date | None] = mapped_column(Date)
     file_path: Mapped[str] = mapped_column(
         String(255), nullable=False
     )  # under FILE_STORAGE_PATH/demand_docs
