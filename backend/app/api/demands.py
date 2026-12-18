@@ -73,6 +73,7 @@ class DemandOut(BaseModel):
     interest_today: int | None = (
         None  # for an issued demand: its interest (incl. GST on it) as of today
     )
+    interest_note: str | None = None  # an issued demand with no interest today: why
     revised_for: str | None = None  # "part_payment" (automatic) or "correction"
     demanded_on: date
     due_date: date
@@ -125,6 +126,17 @@ async def _case(db: DbSession, case_id: int) -> PostSalesCase:
     if case is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Case not found")
     return case
+
+
+def _no_interest_note(b: dict, d: Demand) -> str | None:
+    """Why an issued demand shows no interest today, from the reasons for its stages."""
+    if demand_interest.for_stages(b, max(svc.stages_of(d))) > 0:
+        return None
+    why = b.get("no_interest_why", {})
+    reasons = list(dict.fromkeys(why[s] for s in svc.stages_of(d) if s in why))
+    if not reasons and b.get("received_gross"):
+        reasons = ["Interest already paid"]
+    return "; ".join(reasons) or None
 
 
 async def _ledger(db: DbSession, case_id: int) -> Ledger | None:
@@ -237,6 +249,9 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
                 interest_today=demand_interest.rupees(
                     demand_interest.for_stages(today_interest, max(svc.stages_of(d)))
                 )
+                if today_interest is not None and d.status == DemandStatus.issued
+                else None,
+                interest_note=_no_interest_note(today_interest, d)
                 if today_interest is not None and d.status == DemandStatus.issued
                 else None,
                 note=d.note,
@@ -565,12 +580,25 @@ async def do_issue(
         db, case.booking.project, issued_on, svc.due_days(case.booking.project)
     )  # moved off holidays by the business calendar
     ledger = await _ledger(db, case.id)
+    # Stages the customer already had in a letter this one replaces (a corrected or revised version): their
+    # due date stays, so interest keeps running from when they first fell due.
+    sent_before: set[int] = set()
+    prev_id = d.supersedes_id
+    while prev_id:
+        prev = await db.get(Demand, prev_id)
+        if prev is None:
+            break
+        if prev.issued_at is not None:
+            sent_before.update(svc.stages_of(prev))
+        prev_id = prev.supersedes_id
     # interest on payments made late, as on the day it's sent
     for item in ledger.schedule:
         if item.seq in svc.stages_of(d):
             # A revision after a part payment gives time to pay the rest, but interest keeps running from
             # the stage's original due date, so that date stays.
             if d.revised_for == "part_payment" and item.due_date is not None:
+                continue
+            if item.seq in sent_before and item.due_date is not None:
                 continue
             item.due_date = d.due_date
     # Interest is worked out after the stages take this letter's due date (a stage's provisional date from

@@ -1202,3 +1202,10 @@ Interest receipts settle these totals, oldest stage first. Example: 5,00,000 for
 Interest runs only on stages whose due date falls after the agreement date (registration date, else execution date,
 else the agreement date marked on the booking). Amounts due on or before the agreement, such as the booking amount,
 never carry interest; with no agreement there is no interest at all.
+
+### Corrected letters keep their interest; Interest in Centralize (Dec 2026)
+A corrected or revised letter no longer moves the due date of stages the customer already had in the letter it
+replaces, so interest keeps running from the first due date. Migration 7c2e9d4a1b3f puts back due dates that earlier
+corrections moved. An issued demand with no interest says why (not yet due, due before the agreement, paid on time,
+waived, interest paid). Centralize has an Interest column (till today, incl. GST on it, less interest paid), also in
+its CSV export.
