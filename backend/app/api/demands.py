@@ -544,36 +544,6 @@ async def do_issue(
     `send_email` is off (several stages sent together go in one letter: the latest, which carries the
     earlier ones as earlier dues). The email carries one PDF: the demand letter in the company's
     format, then the architect's certificate(s)."""
-    attachment = None
-    if send_email:
-        from app.api import demand_doc
-
-        on = datetime.now(UTC).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
-        letter = await demand_doc.for_sending(
-            db,
-            case,
-            d,
-            user.id,
-            on,
-            await bcal.due_from(db, case.booking.project, on, svc.due_days(case.booking.project)),
-        )
-        if letter is not None and not letter.pdf_path:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                f"The demand letter's PDF isn't ready ({letter.pdf_error or 'not made yet'}). "
-                "Open the letter, click Make PDF, then send again.",
-            )
-        attachment = svc.demand_attachment(
-            svc.code(d),
-            demand_doc.svc.path_of(letter.pdf_path) if letter is not None else None,
-            certificates or [],
-        )
-    d.status, d.issued_by_id, d.issued_at, d.issue_method = (
-        DemandStatus.issued,
-        user.id,
-        datetime.now(UTC),
-        method,
-    )
     # Due the project's payment period (15 days by default) after it's issued to the customer
     issued_on = datetime.now(UTC).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
     d.due_date = await bcal.due_from(
@@ -604,6 +574,30 @@ async def do_issue(
     # Interest is worked out after the stages take this letter's due date (a stage's provisional date from
     # when its milestone was reached no longer counts), as on the day it's sent.
     await db.flush()
+    # The letter in the company's format is filled after the stages have this letter's due date, so its
+    # interest section (C) counts each stage from the right date.
+    attachment = None
+    if send_email:
+        from app.api import demand_doc
+
+        letter = await demand_doc.for_sending(db, case, d, user.id, issued_on, d.due_date)
+        if letter is not None and not letter.pdf_path:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"The demand letter's PDF isn't ready ({letter.pdf_error or 'not made yet'}). "
+                "Open the letter, click Make PDF, then send again.",
+            )
+        attachment = svc.demand_attachment(
+            svc.code(d),
+            demand_doc.svc.path_of(letter.pdf_path) if letter is not None else None,
+            certificates or [],
+        )
+    d.status, d.issued_by_id, d.issued_at, d.issue_method = (
+        DemandStatus.issued,
+        user.id,
+        datetime.now(UTC),
+        method,
+    )
     interest = await demand_interest.block(db, case, ledger, d.stage_seq, issued_on)
     d.interest_due = demand_interest.rupees(interest["payable"])
     if d.letter:
