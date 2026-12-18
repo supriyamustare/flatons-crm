@@ -4,8 +4,11 @@ import type { AgreementDocVersion } from "./useAgreementDoc";
 
 export interface DemandDocState {
   demand_no: string; status: string; template_available: boolean; editor_problem: string | null;
-  can_edit: boolean; versions: AgreementDocVersion[]; message?: string;
+  can_edit: boolean; issued?: boolean; versions: DemandDocVersion[]; message?: string;
 }
+
+/** source "interest": an issued letter filled again with the interest on delayed payment till `as_of` */
+export type DemandDocVersion = Omit<AgreementDocVersion, "source"> & { source: "template" | "edited" | "interest"; as_of?: string | null };
 
 const base = (caseId: number, did: number) => `/post-sales/cases/${caseId}/demands/${did}/doc`;
 

@@ -22,6 +22,15 @@ from app.models.comms import CommMessage, CommTemplate
 from app.models.postsales import CustomerProfile, PostSalesCase
 
 BASE = ["customer", "project", "unit", "case_code", "company"]
+INTEREST_UPDATE_EMAIL = (
+    "Dear {customer},\n\nThe payment against demand letter {demand_no} for the {stage} stage of unit {unit} at "
+    "{project} is past its due date. Interest on delayed payment of Rs {interest} (including GST on the interest) "
+    "is due as on {as_of}, as per the agreement.\n\nThe updated demand letter is attached. Please pay the "
+    "outstanding amount with the interest at the earliest.\n\nIf you have already paid, please ignore this "
+    "message and share the payment details with your relationship executive.\n\nRef {case_code}.\n{company}"
+)
+
+
 EVENTS: dict[str, dict] = {
     "onboarding_pending": {
         "label": "Onboarding pending (KYC and details needed)",
@@ -118,6 +127,15 @@ EVENTS: dict[str, dict] = {
         "transactional": True,
         "subject": "{project} unit {unit}: demand {demand_no} cancelled",
         "email": "Dear {customer},\n\nPlease note that demand letter {demand_no} dated {demand_date} for the {stage} stage of unit {unit} at {project} has been cancelled.\n\nReason: {reason}\n{replacement_note}\n\nIf you have any questions, please contact your relationship executive.\n\nRef {case_code}.\n{company}",
+    },
+    "demand_interest_update": {
+        "label": "Demand letter updated with interest (sent by staff)",
+        "fields": ["demand_no", "stage", "as_of", "interest"],
+        "channels": ["email"],
+        "mandatory": True,
+        "transactional": True,
+        "subject": "{project} unit {unit}: demand {demand_no} with interest on delayed payment",
+        "email": INTEREST_UPDATE_EMAIL,
     },
     "demand_follow_up": {
         "label": "Demand follow-up (sent by staff)",

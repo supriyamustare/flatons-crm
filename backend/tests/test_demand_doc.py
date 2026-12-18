@@ -259,3 +259,69 @@ async def test_the_sent_letter_counts_interest_from_its_own_due_date(login_as, d
     )
     t = " ".join(re.sub(r"<[^>]+>", " ", text_of(svc.path_of(doc.file_path))).split())
     assert "Total Dues Towards Interest 0.00" in t, t[t.find("Interest on delayed") :][:300]
+
+
+async def test_a_sent_letter_can_be_updated_with_todays_interest_and_emailed(login_as, db, case):
+    """The letter sent on time shows no interest (section C is 0.00). Once its due date passes, staff can
+    fill it again as of today (a new version, the sent one stays) and email it to the customer."""
+    import re
+
+    from app.models.postsales import CustomerProfile
+    from app.services import demands as dsvc
+
+    pid, crm, url, did = await approved(login_as, db, case, name="Plinth")
+    assert (await crm.post(f"{url}/{did}/issue", json={"method": "email"})).status_code == 200
+    doc_url = f"{url}/{did}/doc"
+    first = (await crm.get(doc_url)).json()["versions"][0]
+
+    async def interest_text(version_id):
+        v = await db.get(DemandDoc, version_id)
+        t = " ".join(re.sub(r"<[^>]+>", " ", text_of(svc.path_of(v.file_path))).split())
+        return t[t.find("Total Dues Towards Interest") :][:45]
+
+    assert (await interest_text(first["id"])).startswith("Total Dues Towards Interest 0.00")
+    # the customer doesn't pay: 5 days past the due date
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    d = await db.get(Demand, did)
+    stage = next(i for i in ledger.schedule if i.seq == d.stage_seq)
+    stage.due_date = TODAY - timedelta(days=5)
+    await db.commit()
+    live = next(x for x in (await crm.get(url)).json()["demands"] if x["id"] == did)
+    assert live["interest_today"] > 0
+    # only a sent demand can be updated; an ordinary version can't be "sent again"
+    r = await crm.post(f"{doc_url}/{first['id']}/send")
+    assert r.status_code == 422 and "today's interest" in r.json()["detail"]
+    s = (await crm.post(f"{doc_url}/create", json={"replace": True, "as_of_today": True})).json()
+    new = s["versions"][0]
+    assert new["source"] == "interest" and new["as_of"] == TODAY.isoformat() and s["issued"]
+    assert first["id"] in [v["id"] for v in s["versions"][1:]]  # the sent version stays
+    shown = await interest_text(new["id"])
+    amount = float(shown.split()[4].replace(",", ""))
+    assert amount > 0 and round(amount) == live["interest_today"], shown
+    # email it
+    p = await db.scalar(select(CustomerProfile).where(CustomerProfile.case_id == case))
+    p.email = "anita@example.com"
+    e = comms.EVENTS["demand_interest_update"]
+    db.add(
+        CommTemplate(
+            event="demand_interest_update",
+            channel="email",
+            version=1,
+            subject=e["subject"],
+            body=e["email"],
+            mandatory=True,
+            status="approved",
+        )
+    )
+    await db.commit()
+    r = await crm.post(f"{doc_url}/{new['id']}/send")
+    assert r.status_code == 200, r.text
+    assert (
+        r.json()["message"]
+        == f"Sent to the customer: {dsvc.code(d)} with interest of Rs {live['interest_today']:,}"
+    )
+    assert r.json()["versions"][0]["sent_to"] == "anita@example.com"
+    m = await db.scalar(select(CommMessage).where(CommMessage.event == "demand_interest_update"))
+    assert m is not None and f"Rs {live['interest_today']:,}" in m.body and m.attachment_path
+    # the same version isn't sent twice
+    assert (await crm.post(f"{doc_url}/{new['id']}/send")).status_code == 422
