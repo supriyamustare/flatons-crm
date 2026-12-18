@@ -13,8 +13,8 @@ How it is worked out, stage by stage, for every stage past its due date:
   the rest keeps running (so interest already earned on the paid part stays).
 * Interest stays payable after the stage itself is paid late, and shows on later demands, until it is paid with
   an Interest receipt or waived (an approved waiver takes its share off the stage's interest).
-* GST on interest, per the formulae sheet: (interest on agreement value + interest on GST) x 18% / 365 x days late,
-  per stage. Total dues towards interest = interest on AV + interest on GST + GST on interest. An Interest receipt
+* GST on interest = 18% of (interest on agreement value + interest on GST), a flat 18% as in the manual working
+  (e.g. 1 day: 736 + 12 = 748; GST on it 134.64; total 882.64). Total dues towards interest = interest on AV + interest on GST + GST on interest. An Interest receipt
   settles these totals, oldest stage first.
 
 The rates are set in the project's cost sheet settings."""
@@ -235,14 +235,12 @@ async def block(
         row["own_interest"] = round(row["own_interest"] * keep, 2)
         row["gst_interest"] = round(row["gst_interest"] * keep, 2)
         row["waived_pct"] = round((1 - keep) * 100, 2)
-        # GST on interest = (interest on AV + interest on GST) x rate / 365 x days late (formulae sheet)
-        row["gst_on_interest"] = round(
-            simple(row["own_interest"] + row["gst_interest"], tax, row["days"]), 2
-        )
+        # GST on interest = 18% of (interest on AV + interest on GST)
+        row["gst_on_interest"] = round((row["own_interest"] + row["gst_interest"]) * tax / 100, 2)
         if row["own_interest"] + row["gst_interest"] > 0:
             rows.append(row)
     accrued = round(sum(r["own_interest"] + r["gst_interest"] for r in rows), 2)
-    gst_on_accrued = round(sum(r["gst_on_interest"] for r in rows), 2)
+    gst_on_accrued = round(accrued * tax / 100, 2)  # 18% of the total interest
     gross = round(
         accrued + gst_on_accrued, 2
     )  # total dues towards interest, before any Interest receipt
@@ -274,7 +272,7 @@ async def block(
         "received_gross": received_gross,
         "gst_on_accrued": gst_on_accrued,
         "total": total,  # interest on AV + interest on GST still to be paid
-        "gst_on_interest_rate": tax,  # % a year, per day late
+        "gst_on_interest_rate": tax,  # % of the interest
         "gst_on_interest": gst_on,
         "payable": payable,  # total dues towards interest
     }
@@ -308,7 +306,7 @@ def note(b: dict) -> str:
     amt = b.get("payable", b["total"])
     whole = f"{money(int(amt))}.{int(round(amt * 100)) % 100:02d}"
     return (
-        f" Interest on delayed payment of Rs {whole} (interest on the agreement value at {b['own_rate']:g}% a year, "
-        f"on GST at {b['gst_rate']:g}% a year, and GST on the interest at {b['gst_on_interest_rate']:g}% a year, "
-        "per day of delay) is also payable."
+        f" Interest on delayed payment of Rs {whole} (interest on the agreement value at {b['own_rate']:g}% a year "
+        f"and on GST at {b['gst_rate']:g}% a year, per day of delay, plus GST of {b['gst_on_interest_rate']:g}% on "
+        "the interest) is also payable."
     )

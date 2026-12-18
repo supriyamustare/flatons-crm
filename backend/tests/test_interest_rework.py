@@ -69,7 +69,7 @@ async def test_interest_stays_after_a_late_payment_until_an_interest_receipt_cle
         demand_interest.simple(plinth.gst, 18, 10), 2
     )
     assert row["paid_late"] and row["own_unpaid"] == 0 and row["days"] == 10
-    gst_on = round(demand_interest.simple(want, 18, 10), 2)  # sheet: interest x 18% / 365 x days
+    gst_on = round(want * 0.18, 2)  # GST on interest: a flat 18% of the interest
     assert b["total"] == round(want, 2) and b["payable"] == round(want + gst_on, 2)
     # an interest payment isn't matched to stages; it settles the interest (including GST on it)
     bad = await fin.post(
@@ -257,7 +257,7 @@ async def test_interest_matches_the_hand_calculation_for_a_demand_past_its_due_d
     stage.due_date = TODAY - timedelta(days=5)
     await db.commit()
     hand = round(stage.amount * 0.1095 / 365 * 5, 2) + round(stage.gst * 0.18 / 365 * 5, 2)
-    hand = round(hand + round(hand * 0.18 / 365 * 5, 2), 2)  # + GST on interest per the sheet
+    hand = round(hand * 1.18, 2)  # + GST on interest: 18% of the interest
     row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == d["id"])
     assert abs(row["interest_today"] - hand) <= 1, (row["interest_today"], hand)
     letter = (await fin.get(f"{url}/{d['id']}/letter")).json()
@@ -267,13 +267,24 @@ async def test_interest_matches_the_hand_calculation_for_a_demand_past_its_due_d
     )
 
 
-def test_the_formulae_sheet_example():
-    """Interest_formulae.xlsx: 5,00,000 due 5 days at 10.95% = 750.00; GST due 5,000 at 18% = 12.33;
-    GST on interest (750.00 + 12.33) x 18% / 365 x 5 = 1.88; total dues towards interest 764.21."""
-    av = round(demand_interest.simple(500_000, 10.95, 5), 2)
-    gst = round(demand_interest.simple(5_000, 18, 5), 2)
-    on = round(demand_interest.simple(av + gst, 18, 5), 2)
-    assert (av, gst, on, round(av + gst + on, 2)) == (750.00, 12.33, 1.88, 764.21)
+async def test_the_manual_sheet_one_day_late(login_as, db, case):
+    """The manual working (18 Dec 2026): 24,75,000 + GST 24,750 one day late, SBI MCLR 8.85% + 2%:
+    interest 736 + interest on GST 12 + GST on interest @18% 135 = 883 (whole rupees)."""
+    from app.models.project import Project
+
+    await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)
+    plinth.amount, plinth.gst, plinth.due_date = 2_475_000, 24_750, TODAY - timedelta(days=1)
+    c = await db.get(PostSalesCase, case)
+    p = await db.get(Project, c.booking.project_id)
+    p.cost_sheet = {**(p.cost_sheet or {}), "interest_base_pct": 8.85, "interest_margin_pct": 2}
+    await db.commit()
+    b = await demand_interest.block(db, c, ledger, None, TODAY)
+    row = next(r for r in b["rows"] if r["seq"] == plinth.seq)
+    assert (row["own_interest"], row["gst_interest"]) == (735.72, 12.21)
+    assert (round(row["own_interest"]), round(row["gst_interest"])) == (736, 12)
+    assert row["gst_on_interest"] == 134.63 and round(row["gst_on_interest"]) == 135
+    assert demand_interest.rupees(b["payable"]) == 883
 
 
 async def test_no_interest_before_the_agreement(login_as, db, case):

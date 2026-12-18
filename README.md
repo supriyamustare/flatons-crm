@@ -1195,8 +1195,8 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ### Interest formulae (Interest_formulae.xlsx, Dec 2026)
 Per late stage: interest on agreement value = AV due × (highest MCLR + 2%) ÷ 365 × days late; interest on GST = GST due × 18% ÷ 365 × days late;
-GST on interest = (interest on AV + interest on GST) × 18% ÷ 365 × days late. Total dues towards interest = the sum of the three.
-Interest receipts settle these totals, oldest stage first. Example: 5,00,000 for 5 days → 750.00 + 12.33 + 1.88 = 764.21.
+GST on interest = 18% of (interest on AV + interest on GST), a flat 18% (changed 18 Dec 2026 to match the manual working). Total dues towards interest = the sum of the three.
+Interest receipts settle these totals, oldest stage first. Example: 24,75,000 + GST 24,750, 1 day late at 8.85% + 2% → 735.72 + 12.21 + 134.63 = 882.56 (Rs 883).
 
 ### Interest starts at the agreement registration (Dec 2026, revised 18 Dec)
 No interest until the agreement is registered (Post-sales > Agreement, registration date: the same date demand
