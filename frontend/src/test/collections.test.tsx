@@ -12,12 +12,12 @@ const data = {
   as_of: "2026-12-03", slabs: ["Booking", "Plinth", "1st Slab", "Possession"],
   rows: [
     { case_id: 1, case_code: "PSC-00001", customer: "Anita Desai", project: "Habitat", unit: "1114", booking_date: "2026-11-17", agreement_no: "HVL-12345-2026", agreement_date: "2026-11-25", agreement_status: "registered",
-      total_payable: 3_600_000, has_ledger: true, demanded: 650_000, paid: 322_500, dues: 327_500, overdue: 325_000,
+      total_payable: 3_600_000, has_ledger: true, demanded: 650_000, paid: 322_500, dues: 327_500, overdue: 325_000, interest: 1_215,
       stages: { Booking: slab(325_000, 325_000, 322_500, "2026-11-17"), Plinth: slab(325_000, 325_000, 0, "2026-11-20"), "1st Slab": slab(325_000, 0, 0) } },
     { case_id: 2, case_code: "PSC-00002", customer: "Rohan Mehta", project: "Optima Heights", unit: "G1-101", booking_date: "2026-11-30", agreement_no: null, agreement_date: null, agreement_status: "not started",
-      total_payable: 4_000_000, has_ledger: true, demanded: 600_000, paid: 600_000, dues: 0, overdue: 0, stages: { Booking: slab(600_000, 600_000, 600_000), Possession: slab(400_000, 0, 0) } },
+      total_payable: 4_000_000, has_ledger: true, demanded: 600_000, paid: 600_000, dues: 0, overdue: 0, interest: 0, stages: { Booking: slab(600_000, 600_000, 600_000), Possession: slab(400_000, 0, 0) } },
   ],
-  totals: { demanded: 1_250_000, paid: 922_500, dues: 327_500, overdue: 325_000 },
+  totals: { demanded: 1_250_000, paid: 922_500, dues: 327_500, overdue: 325_000, interest: 1_215 },
 };
 
 describe("Collections", () => {
@@ -35,6 +35,9 @@ describe("Collections", () => {
     expect(within(anita).getByRole("link", { name: "Anita Desai" })).toHaveAttribute("href", "/post-sales/1?tab=ledger");
     expect(within(table).getByRole("row", { name: /Rohan Mehta/ })).toHaveTextContent("not started");
     expect(screen.getByLabelText("Totals")).toHaveTextContent("Customers2");
+    expect(within(table).getByRole("columnheader", { name: "Interest" })).toBeInTheDocument();  // the last column
+    expect(within(anita).getAllByRole("cell").at(-1)).toHaveTextContent("₹ 1,215");
+    expect(screen.getByLabelText("Totals")).toHaveTextContent("Interest₹ 1,215");
     await userEvent.type(screen.getByLabelText("Search"), "hvl-12345");
     expect(within(table).queryByRole("row", { name: /Rohan Mehta/ })).not.toBeInTheDocument();
   });

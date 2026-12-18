@@ -316,3 +316,92 @@ async def test_a_stage_due_after_the_agreement_carries_interest(login_as, db, ca
     assert row["days"] == 5 and row["own_interest"] == round(
         demand_interest.simple(plinth.amount, 10.95, 5), 2
     )
+
+
+async def test_a_corrected_letter_keeps_the_interest_already_running(login_as, db, case):
+    """Cancelling an overdue letter and sending a corrected version must not move the stage's due date:
+    otherwise the interest built up so far disappears and the new letter shows none."""
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    await customer_email(db, case)
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    stage = next(i for i in ledger.schedule if i.seq == seq)
+    stage.due_date = original_due = mis.today() - timedelta(days=5)
+    await db.commit()
+    url = f"/api/post-sales/cases/{case}/demands"
+    before = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
+    assert before["interest_today"] > 0
+    r = await chk.post(f"{url}/{did}/cancel", json={"reason": "Wrong address", "reissue": True})
+    new = next(x for x in r.json()["demands"] if x["supersedes"] == f"DMD-{did:05d}")
+    if new["status"] == "draft":
+        await fin.post(f"{url}/{new['id']}/submit")
+    await chk.post(f"{url}/{new['id']}/approve")
+    crm, _ = await login_as(Role.crm_manager)
+    r = await crm.post(f"{url}/{new['id']}/issue", json={"method": "email"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    assert next(i for i in ledger.schedule if i.seq == seq).due_date == original_due
+    after = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
+    assert after["interest_due"] > 0 and after["interest_today"] == before["interest_today"]
+
+
+async def test_centralize_shows_each_customers_interest_and_why_a_demand_has_none(
+    login_as, db, case
+):
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    url = f"/api/post-sales/cases/{case}/demands"
+    fresh = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
+    assert fresh["interest_today"] == 0 and fresh["interest_note"].startswith(
+        "Not past its due date yet"
+    )
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    next(i for i in ledger.schedule if i.seq == seq).due_date = mis.today() - timedelta(days=5)
+    await db.commit()
+    late = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
+    assert late["interest_today"] > 0 and late["interest_note"] is None
+    c = (await fin.get("/api/collections")).json()
+    row = next(r for r in c["rows"] if r["case_id"] == case)
+    assert row["interest"] == late["interest_today"] and c["totals"]["interest"] == row["interest"]
+    csv_text = (await fin.get("/api/collections/export")).text
+    assert csv_text.splitlines()[0].endswith(",Interest") and csv_text.splitlines()[1].endswith(
+        f",{row['interest']}"
+    )
+
+
+async def test_the_repair_puts_back_a_due_date_a_correction_moved(login_as, db, case):
+    """The Dec 2026 data repair: a stage whose due date a corrected letter moved goes back to the first one."""
+    import importlib.util
+    from pathlib import Path
+
+    from sqlalchemy import text
+
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    url = f"/api/post-sales/cases/{case}/demands"
+    r = await chk.post(f"{url}/{did}/cancel", json={"reason": "Wrong address", "reissue": True})
+    new = next(x for x in r.json()["demands"] if x["supersedes"] == f"DMD-{did:05d}")
+    db.expire_all()
+    first = await db.get(Demand, did)
+    first.due_date = original = mis.today() - timedelta(days=5)  # the first letter's due date
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    next(i for i in ledger.schedule if i.seq == seq).due_date = mis.today() + timedelta(
+        days=15
+    )  # moved
+    await db.commit()
+    path = next(
+        Path(__file__).parent.parent.joinpath("alembic", "versions").glob("*7c2e9d4a1b3f*.py")
+    )
+    spec = importlib.util.spec_from_file_location("repair_due_dates", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    stmt = m.REPAIR_SQL
+    await db.execute(text(stmt))
+    await db.commit()
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    assert next(i for i in ledger.schedule if i.seq == seq).due_date == original
+    assert new["id"] != did

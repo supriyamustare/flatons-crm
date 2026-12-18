@@ -11,9 +11,10 @@ from sqlalchemy import select
 
 from app.core.deps import DbSession, require_role
 from app.models.agreement import Agreement, AgreementStatus
+from app.models.ledger import Ledger
 from app.models.postsales import PostSalesCase
 from app.models.user import Role, User
-from app.services import mis
+from app.services import demand_interest, mis
 from app.services.audit import log_audit
 
 router = APIRouter(prefix="/collections", tags=["collections"])
@@ -75,6 +76,13 @@ async def rows(db, project_id: int | None, q: str | None) -> tuple[list[str], li
             v["due"] += s["outstanding"] if s["due"] else 0
             if s["due_date"] and (v["due_date"] is None or s["due_date"] < v["due_date"]):
                 v["due_date"] = s["due_date"]
+        # interest on delayed payment till today (interest on AV + on GST + GST on interest, less paid)
+        interest = 0
+        if r["has_ledger"]:
+            ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
+            if ledger is not None:
+                b = await demand_interest.block(db, case, ledger, None, mis.today())
+                interest = demand_interest.rupees(b["payable"])
         demanded = sum(v["demanded"] for v in stages.values())
         paid = r.get("received", 0) if r["has_ledger"] else 0
         out.append(
@@ -103,6 +111,7 @@ async def rows(db, project_id: int | None, q: str | None) -> tuple[list[str], li
                 "paid": paid,
                 "dues": sum(v["due"] for v in stages.values()),
                 "overdue": r.get("overdue", 0),
+                "interest": interest,
             }
         )
     return slabs, out
@@ -113,7 +122,9 @@ async def collections(
     _: Viewer, db: DbSession, project_id: int | None = None, q: str | None = None
 ) -> dict:
     slabs, data = await rows(db, project_id, q)
-    totals = {k: sum(r[k] for r in data) for k in ("demanded", "paid", "dues", "overdue")}
+    totals = {
+        k: sum(r[k] for r in data) for k in ("demanded", "paid", "dues", "overdue", "interest")
+    }
     return {"as_of": mis.today(), "slabs": slabs, "rows": data, "totals": totals}
 
 
@@ -149,6 +160,7 @@ async def export(
             "Total paid",
             "Dues",
             "Overdue",
+            "Interest",
         ]
     )
     for r in data:
@@ -172,6 +184,7 @@ async def export(
                 r["paid"],
                 r["dues"],
                 r["overdue"],
+                r["interest"],
             ]
         )
     log_audit(

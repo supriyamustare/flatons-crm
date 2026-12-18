@@ -208,16 +208,29 @@ async def block(
     # No interest before the agreement: none at all until there is one, and then only on stages that
     # fall due after the agreement date (demands raised once the agreement is done)
     schedule = ledger.schedule if ledger and agreed_on and agreed_on < as_of else []
+    why: dict[int, str] = {}  # stage seq -> why it carries no interest (shown on the demand)
+    if ledger and not agreed_on:
+        why = {
+            i.seq: "No agreement recorded yet: interest starts only after the agreement"
+            for i in ledger.schedule
+        }
     for i in sorted(schedule, key=lambda x: x.seq):
-        if not i.due_date or i.due_date >= as_of or not ledger_svc.is_due(i, as_of):
+        if not i.due_date or not ledger_svc.is_due(i, as_of):
+            why[i.seq] = "Not demanded yet"
+            continue
+        if i.due_date >= as_of:
+            why[i.seq] = f"Not past its due date yet (due {i.due_date:%d %b %Y})"
             continue
         if i.due_date <= agreed_on:  # amounts due before (or on) the agreement never carry interest
+            why[i.seq] = f"Fell due on or before the agreement date ({agreed_on:%d %b %Y})"
             continue
         row = stage_interest(i, pays.get(i.seq, []), as_of, cons_pct, gst_pct, agreed_on)
         if row is None:
+            why[i.seq] = "Paid by its due date"
             continue
         keep = 1 - waived.get(i.seq, 0.0) / 100
         if keep <= 0:
+            why[i.seq] = "Interest waived"
             continue
         row["own_interest"] = round(row["own_interest"] * keep, 2)
         row["gst_interest"] = round(row["gst_interest"] * keep, 2)
@@ -254,7 +267,8 @@ async def block(
         "margin": margin,
         "gst_rate": gst_pct,
         "rows": rows,
-        "agreement_on": agreed_on.isoformat() if agreed_on else None,  # interest starts no earlier
+        "agreement_on": agreed_on.isoformat() if agreed_on else None,
+        "no_interest_why": why,  # interest starts no earlier
         "accrued": accrued,
         "received": received,
         "received_gross": received_gross,

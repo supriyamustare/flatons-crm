@@ -85,6 +85,14 @@ describe("Interest till today", () => {
     const item = (await screen.findAllByRole("listitem")).find((li) => li.textContent?.includes("DMD-00007"))!;
     expect(item).toHaveTextContent("Interest on delayed payment till today ₹ 900");
   });
+
+  it("an issued demand with no interest says why", async () => {
+    const issued = { ...base, payment: "unpaid", interest_due: 0, interest_today: 0, interest_note: "Not past its due date yet (due 01 Jan 2027)" };
+    mockApi(makeUser("finance"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/demands": { demands: [issued], can_create: [], ledger_approved: true, readiness: { ready: true, missing: [] } } } });
+    renderApp("/post-sales/4?tab=demands");
+    const item = (await screen.findAllByRole("listitem")).find((li) => li.textContent?.includes("DMD-00007"))!;
+    expect(item).toHaveTextContent("No interest on this demand today: Not past its due date yet (due 01 Jan 2027)");
+  });
 });
 
 describe("interest starts at the agreement", () => {

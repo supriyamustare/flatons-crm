@@ -10,6 +10,7 @@ export interface Demand {
   interest_due?: number; revised_for?: "part_payment" | "correction" | null;
   /** an issued demand's interest (incl. GST on it) as of today */
   interest_today?: number | null;
+  interest_note?: string | null;
   demanded_on: string; due_date: string; status: DemandStatus; payment: string; outstanding_now: number; days_left?: number | null;
   issued_on?: string | null; days_passed?: number | null; period_days?: number | null; can_follow_up?: boolean;
   follow_ups?: { sent_at: string; by: string | null; days_passed: number; days_left: number; status: string | null; reason: string | null }[]; note: string | null; cancel_reason: string | null;

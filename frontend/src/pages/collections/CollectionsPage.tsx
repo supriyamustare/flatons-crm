@@ -9,7 +9,7 @@ import { api, errorMessage } from "../../lib/api";
 interface Slab { amount: number; demanded: number; paid: number; due: number; due_date: string | null }
 interface Row {
   case_id: number; case_code: string; customer: string; project: string; unit: string; booking_date: string | null; agreement_no: string | null; agreement_date: string | null;
-  agreement_status: string; total_payable: number | null; has_ledger: boolean; stages: Record<string, Slab>; demanded: number; paid: number; dues: number; overdue: number;
+  agreement_status: string; total_payable: number | null; has_ledger: boolean; stages: Record<string, Slab>; demanded: number; paid: number; dues: number; overdue: number; interest: number;
 }
 interface Data { as_of: string; slabs: string[]; rows: Row[]; totals: Record<string, number> }
 
@@ -28,7 +28,7 @@ export function CollectionsPage() {
   }, [q.data, project, search, year]);
   // the slabs used by the customers shown, in schedule order
   const slabs = useMemo(() => (q.data?.slabs ?? []).filter((s) => rows.some((r) => r.stages[s])), [q.data, rows]);
-  const sum = (k: "demanded" | "paid" | "dues" | "overdue") => rows.reduce((a, r) => a + r[k], 0);
+  const sum = (k: "demanded" | "paid" | "dues" | "overdue" | "interest") => rows.reduce((a, r) => a + r[k], 0);
   const exportUrl = `/api/collections/export?${new URLSearchParams({ ...(search.trim() ? { q: search.trim() } : {}), ...(year ? { year } : {}) }).toString()}`;
   const num = "px-3 py-2 text-right tabular-nums";
   return (
@@ -48,8 +48,8 @@ export function CollectionsPage() {
       {q.isError && <ErrorState message={errorMessage(q.error, "Couldn’t load the collections.")} onRetry={() => void q.refetch()} />}
       {q.isPending && <div className="h-64 animate-pulse rounded-xl bg-white" />}
       {q.data && <>
-        <dl aria-label="Totals" className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
-          {([["Customers", String(rows.length)], ["Demanded", inr(sum("demanded"))], ["Paid", inr(sum("paid"))], ["Dues", inr(sum("dues"))], ["Overdue", inr(sum("overdue"))]] as const)
+        <dl aria-label="Totals" className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-6">
+          {([["Customers", String(rows.length)], ["Demanded", inr(sum("demanded"))], ["Paid", inr(sum("paid"))], ["Dues", inr(sum("dues"))], ["Overdue", inr(sum("overdue"))], ["Interest", inr(sum("interest"))]] as const)
             .map(([l, v]) => <div key={l} className={cx("rounded-lg p-3 ring-1 ring-line", l === "Overdue" && sum("overdue") > 0 ? "bg-danger-soft" : "bg-white")}><dt className="text-xs text-muted">{l}</dt><dd className="font-semibold tabular-nums">{v}</dd></div>)}
         </dl>
         <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-line">
@@ -64,6 +64,7 @@ export function CollectionsPage() {
                 <th scope="col" rowSpan={2} className="px-3 py-2 text-left font-medium">Agreement date</th>
                 {slabs.map((s) => <th key={s} scope="colgroup" colSpan={2} className="border-l border-line px-3 py-2 text-center font-medium text-ink">{s}</th>)}
                 <th scope="colgroup" colSpan={4} className="border-l border-line px-3 py-2 text-center font-medium text-ink">Total</th>
+                <th scope="col" rowSpan={2} className="border-l border-line px-3 py-2 text-right font-medium text-ink" title="Interest on delayed payment till today, incl. GST on it, less interest paid">Interest</th>
               </tr>
               <tr>
                 {slabs.map((s) => [<th key={`${s}-d`} scope="col" className="border-l border-line px-3 py-1 text-right font-normal">Demanded</th>, <th key={`${s}-p`} scope="col" className="px-3 py-1 text-right font-normal">Paid</th>])}
@@ -93,13 +94,14 @@ export function CollectionsPage() {
                   <td className={num}>{inr(r.paid)}</td>
                   <td className={cx(num, "font-semibold")}>{inr(r.dues)}</td>
                   <td className={cx(num, r.overdue > 0 && "font-semibold text-danger")}>{r.overdue ? inr(r.overdue) : "—"}</td>
+                  <td className={cx(num, "border-l border-line", r.interest > 0 && "font-semibold text-danger")}>{r.interest ? inr(r.interest) : "—"}</td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={9 + slabs.length * 2} className="px-3 py-8 text-center text-muted">No customers match.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={10 + slabs.length * 2} className="px-3 py-8 text-center text-muted">No customers match.</td></tr>}
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-muted">A slab’s “Demanded” is filled once its demand is raised; red means past its due date and not fully paid. Dues = demanded and not yet paid. Click a customer to open their ledger.</p>
+        <p className="text-xs text-muted">A slab’s “Demanded” is filled once its demand is raised; red means past its due date and not fully paid. Dues = demanded and not yet paid. Interest = interest on delayed payment till today (incl. GST on it), less interest already paid. Click a customer to open their ledger.</p>
       </>}
     </div>
   );
