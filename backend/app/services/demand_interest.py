@@ -180,7 +180,8 @@ async def block(
     db, case: PostSalesCase, ledger: Ledger, before_seq: int | None, as_of: date
 ) -> dict:
     """Interest on every stage that is past its due date on `as_of` (including ones since paid late), less
-    waivers and Interest receipts. `before_seq` is kept for callers; all overdue stages are included."""
+    waivers and Interest receipts. With `before_seq` (a demand's last stage), only stages up to it count:
+    the same stages as the letter's (A) and (B); a later stage's interest belongs to its own demand."""
     project = case.booking.project
     agreed_on = await agreement_date(db, case)
     base, margin, gst_pct = rates(project)
@@ -218,6 +219,8 @@ async def block(
             for i in ledger.schedule
         }
     for i in sorted(schedule, key=lambda x: x.seq):
+        if before_seq is not None and i.seq > before_seq:
+            continue  # after this demand's stages: not in its letter
         if not i.due_date or not ledger_svc.is_due(i, as_of):
             why[i.seq] = "Not demanded yet"
             continue
