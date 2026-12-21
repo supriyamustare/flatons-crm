@@ -255,6 +255,37 @@ async def create(
     return await state(db, case, d, user)
 
 
+async def email_interest_letter(
+    db, case: PostSalesCase, d: Demand, doc: DemandDoc, by: int | None
+) -> int | None:
+    """Email a letter version updated with interest (its PDF) to the customer. Returns the interest it shows,
+    or None when nothing was sent (already sent, or no email address)."""
+    from app.models.ledger import Ledger
+    from app.services import comms, demand_interest
+    from app.services import demands as dsvc
+
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
+    b = await demand_interest.block(db, case, ledger, d.stage_seq, doc.as_of)
+    interest = demand_interest.rupees(demand_interest.for_stages(b, max(dsvc.stages_of(d))))
+    sent = await comms.emit(
+        db,
+        "demand_interest_update",
+        case,
+        {
+            "demand_no": code(d),
+            "stage": d.stage_name,
+            "as_of": doc.as_of.strftime("%d %b %Y"),
+            "interest": f"{interest:,}",
+        },
+        f"{d.id}:doc{doc.id}",
+        attachment=dsvc.demand_attachment(code(d), svc.path_of(doc.pdf_path), []),
+    )
+    if not sent:
+        return None
+    doc.sent_at, doc.sent_to, doc.sent_by_id = datetime.now(UTC), sent[0].recipient, by
+    return interest
+
+
 @router.post("/{doc_id}/send")
 async def send(
     case_id: int, did: int, doc_id: int, request: Request, user: Viewer, db: DbSession
@@ -280,36 +311,12 @@ async def send(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"The PDF of this version isn't ready ({doc.pdf_error or 'not made yet'}). Click Make PDF first.",
         )
-    from app.models.ledger import Ledger
-    from app.services import comms, demand_interest
-    from app.services import demands as dsvc
-
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
-    b = await demand_interest.block(db, case, ledger, d.stage_seq, doc.as_of)
-    interest = demand_interest.rupees(demand_interest.for_stages(b, max(dsvc.stages_of(d))))
-    sent = await comms.emit(
-        db,
-        "demand_interest_update",
-        case,
-        {
-            "demand_no": code(d),
-            "stage": d.stage_name,
-            "as_of": doc.as_of.strftime("%d %b %Y"),
-            "interest": f"{interest:,}",
-        },
-        f"{d.id}:doc{doc.id}",
-        attachment=dsvc.demand_attachment(code(d), svc.path_of(doc.pdf_path), []),
-    )
-    if not sent:
+    interest = await email_interest_letter(db, case, d, doc, user.id)
+    if interest is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Not sent: this version was already sent, or the customer has no email address",
         )
-    doc.sent_at, doc.sent_to, doc.sent_by_id = (
-        datetime.now(UTC),
-        sent[0].recipient,
-        user.id,
-    )
     log_audit(
         db,
         action="demand_doc.sent",

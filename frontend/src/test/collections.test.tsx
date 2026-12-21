@@ -68,6 +68,32 @@ describe("Collections", () => {
     expect(screen.getAllByRole("row", { name: /PSC-/ }).map((r) => within(r).getByRole("link").textContent)).toEqual(["Rohan Mehta"]);
   });
 
+  it("updates every customer's latest letter with today's interest, and emails it if asked", async () => {
+    const preview = { as_of: "2026-12-21", total: 1_215, rows: [{ case_id: 1, customer: "Anita Rao", project: "Habitat", unit: "A-101", demand_id: 9, demand_no: "DMD-00009", stage: "1st Slab", interest: 1_215 }] };
+    const { post } = mockApi(makeUser("finance"), { get: { "/collections": data, "/collections/interest-letters": preview },
+      post: { "/collections/interest-letters": { queued: 1, message: "1 letter(s) being updated and emailed in the background. You'll get a notification when it's done." } } });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderApp("/collections");
+    await userEvent.click(await screen.findByRole("button", { name: "Interest letters" }));
+    const d = await screen.findByRole("dialog", { name: "Update demand letters with today’s interest" });
+    const table = await within(d).findByRole("table", { name: "Letters to update" });
+    expect(table).toHaveTextContent("Anita Rao");
+    expect(table).toHaveTextContent("DMD-00009 · 1st Slab");
+    expect(table).toHaveTextContent("Interest till 21 Dec 2026");
+    expect(within(d).getByRole("button", { name: "Update 1 letter(s)" })).toBeInTheDocument();
+    await userEvent.click(within(d).getByRole("checkbox"));
+    await userEvent.click(within(d).getByRole("button", { name: "Update and email 1 letter(s)" }));
+    expect(post).toHaveBeenCalledWith("/collections/interest-letters", { email: true });
+    expect(await within(d).findByText(/being updated and emailed in the background/)).toBeInTheDocument();
+  });
+
+  it("management sees Centralize but no Interest letters button", async () => {
+    mockApi(makeUser("management"), { get: { "/collections": data } });
+    renderApp("/collections");
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Interest letters" })).not.toBeInTheDocument();
+  });
+
   it("is in the menu for post-sales, finance and management, not sales", () => {
     const has = (r: Parameters<typeof mobileNavFor>[0]) => [...mobileNavFor(r).bar, ...mobileNavFor(r).more].some((i) => i.label === "Centralize");
     expect(has("finance")).toBe(true); expect(has("postsales_exec")).toBe(true); expect(has("management")).toBe(true);

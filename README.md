@@ -1222,3 +1222,10 @@ template seeded approved by migration 8d3a5e6f2c10). The version first sent stay
 ### Interest base rate 8.85% (18 Dec 2026)
 The built-in base rate (SBI highest MCLR, as in the manual working) is 8.85% + 2% = 10.85%; migration 9e4b6a7c3d21 sets
 it on projects that had no rate or 8.95%. Change it per project in Cost sheet settings › Interest on late payment.
+
+### Interest letters for every customer (21 Dec 2026)
+Centralize › Interest letters lists each customer with interest on delayed payment due today and their latest sent
+demand; "Update N letter(s)" fills each of those letters again as of today (a new version, source "interest"), with
+an option to email them. It runs in the background (Celery task postsales.interest_letters) and notifies whoever
+started it. One letter per customer, since the latest letter already carries the earlier dues and all the interest.
+From the server: `poetry run python -m app.services.interest_letters` (add `--email` to email them).
