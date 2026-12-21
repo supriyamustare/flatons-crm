@@ -52,3 +52,37 @@ def apply_change_requests() -> int:
     n = asyncio.run(_apply_changes())
     logger.info("Change requests applied: %s", n)
     return n
+
+
+async def _interest_letters(user_id: int, demand_ids: list[int] | None, email: bool) -> str:
+    from app.services import interest_letters
+    from app.services.notifications import notify
+
+    engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            today = datetime.now(UTC).astimezone(IST).date()
+            done = await interest_letters.update(db, today, user_id, demand_ids, email)
+            text = interest_letters.summary(done, email)
+            notify(
+                db,
+                user_id=user_id,
+                type="interest_letters",
+                title="Demand letters updated with today's interest",
+                body=text[:500],
+                link="/collections",
+            )
+            await db.commit()
+            return text
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="postsales.interest_letters")
+def interest_letters(user_id: int, demand_ids: list[int] | None, email: bool) -> str:
+    """Staff asked (Centralize › Interest letters): update each customer's latest demand letter
+    with the interest till today, and email them if asked. The person who asked gets a
+    notification."""
+    text = asyncio.run(_interest_letters(user_id, demand_ids, email))
+    logger.info("Interest letters: %s", text)
+    return text

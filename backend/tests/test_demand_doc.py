@@ -325,3 +325,99 @@ async def test_a_sent_letter_can_be_updated_with_todays_interest_and_emailed(log
     assert m is not None and f"Rs {live['interest_today']:,}" in m.body and m.attachment_path
     # the same version isn't sent twice
     assert (await crm.post(f"{doc_url}/{new['id']}/send")).status_code == 422
+
+
+async def test_every_customers_letter_can_be_updated_with_todays_interest(
+    login_as, db, case, monkeypatch
+):
+    """Centralize › Interest letters: one letter per customer (their latest sent demand, which carries all
+    the earlier dues and interest), updated with today's interest and optionally emailed."""
+    import re
+
+    from app.models.postsales import CustomerProfile
+    from app.services import interest_letters
+    from app.tasks import postsales as tasks
+    from tests.test_demands import report
+
+    pid, crm, url, plinth_id = await approved(login_as, db, case, name="Plinth")
+    assert (await crm.post(f"{url}/{plinth_id}/issue", json={"method": "email"})).status_code == 200
+    fin, _ = await login_as(Role.finance)
+    assert (await fin.get("/api/collections/interest-letters")).json()["rows"] == []  # not late yet
+    # the next slab is demanded and sent too
+    pm, _ = await login_as(Role.project_manager)
+    chk, _ = await login_as(Role.finance_approver)
+    m = (await report(pm, pid, name="1st Slab", when=TODAY)).json()
+    await crm.post(f"/api/projects/{pid}/milestones/{m['id']}/verify")
+    slab = next(x for x in (await fin.get(url)).json()["demands"] if x["stage_name"] == "1st Slab")
+    await fin.post(f"{url}/{slab['id']}/submit")
+    await chk.post(f"{url}/{slab['id']}/approve")
+    assert (
+        await crm.post(f"{url}/{slab['id']}/issue", json={"method": "email"})
+    ).status_code == 200
+    # Plinth isn't paid: 5 days past its due date
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    d = await db.get(Demand, plinth_id)
+    next(i for i in ledger.schedule if i.seq == d.stage_seq).due_date = TODAY - timedelta(days=5)
+    p = await db.scalar(select(CustomerProfile).where(CustomerProfile.case_id == case))
+    p.email = "anita@example.com"
+    e = comms.EVENTS["demand_interest_update"]
+    db.add(
+        CommTemplate(
+            event="demand_interest_update",
+            channel="email",
+            version=1,
+            subject=e["subject"],
+            body=e["email"],
+            mandatory=True,
+            status="approved",
+        )
+    )
+    await db.commit()
+    live = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == slab["id"])
+    rows = (await fin.get("/api/collections/interest-letters")).json()["rows"]
+    assert [(r["demand_id"], r["interest"]) for r in rows] == [(slab["id"], live["interest_today"])]
+    # staff start it; it runs in the background
+    queued = []
+    monkeypatch.setattr(tasks.interest_letters, "delay", lambda *a: queued.append(a))
+    mgmt, _ = await login_as(Role.management)  # sees Centralize, doesn't send letters
+    assert (await mgmt.post("/api/collections/interest-letters", json={})).status_code == 403
+    r = await fin.post("/api/collections/interest-letters", json={"email": True})
+    assert r.status_code == 200 and r.json()["queued"] == 1
+    user_id, ids, email = queued[0]
+    assert ids == [slab["id"]] and email is True
+    # what the background job does
+    done = await interest_letters.update(db, TODAY, user_id, ids, email)
+    assert (done["updated"], done["emailed"], done["failed"]) == (1, 1, [])
+    v = await db.scalar(
+        select(DemandDoc)
+        .where(DemandDoc.demand_id == slab["id"])
+        .order_by(DemandDoc.version.desc())
+    )
+    assert v.source == "interest" and v.as_of == TODAY and v.sent_to == "anita@example.com"
+    t = " ".join(re.sub(r"<[^>]+>", " ", text_of(svc.path_of(v.file_path))).split())
+    shown = t[t.find("Total Dues Towards Interest") :].split()[4]
+    assert round(float(shown.replace(",", ""))) == live["interest_today"]
+    # the Plinth letter isn't updated separately (its interest is in the 1st Slab letter)
+    assert (
+        await db.scalar(
+            select(DemandDoc).where(
+                DemandDoc.demand_id == plinth_id, DemandDoc.source == "interest"
+            )
+        )
+        is None
+    )
+    assert "1 letter(s) updated with today's interest, 1 emailed" == interest_letters.summary(
+        done, True
+    )
+
+
+async def test_the_interest_letters_job_tells_whoever_asked(login_as, db):
+    from app.models.notification import Notification
+    from app.tasks import postsales as tasks
+
+    _, user = await login_as(Role.finance)
+    text = await tasks._interest_letters(user.id, [], False)  # nothing to update
+    assert text == "0 letter(s) updated with today's interest"
+    n = await db.scalar(select(Notification).where(Notification.user_id == user.id))
+    assert n.type == "interest_letters" and n.body == text and n.link == "/collections"

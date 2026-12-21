@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
-import { ErrorState, SelectInput, TextInput, cx } from "../../components/ui";
+import { Download, Percent } from "lucide-react";
+import { Button, ErrorState, SelectInput, TextInput, cx } from "../../components/ui";
+import { InterestLettersDialog } from "../../components/postsales/InterestLettersDialog";
+import { useAuth } from "../../hooks/useAuth";
 import { inr } from "../../hooks/useLedger";
 import { api, errorMessage } from "../../lib/api";
 
@@ -18,6 +20,9 @@ const fdate = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateS
 /** Every customer across the projects: booking and agreement dates, and slab-wise demands and payments. */
 export function CollectionsPage() {
   const q = useQuery({ queryKey: ["collections"], queryFn: async () => (await api.get<Data>("/collections")).data });
+  const { user } = useAuth();
+  const canSendLetters = !!user && ["admin", "crm_manager", "postsales_exec", "finance", "finance_approver"].includes(user.role);
+  const [letters, setLetters] = useState(false);
   const [project, setProject] = useState(""); const [search, setSearch] = useState(""); const [year, setYear] = useState("");
   const years = useMemo(() => [...new Set((q.data?.rows ?? []).filter((r) => r.agreement_date).map((r) => r.agreement_date!.slice(0, 4)))].sort().reverse(), [q.data]);
   const yearOk = (r: { agreement_date: string | null }) => !year || (year === "none" ? !r.agreement_date : r.agreement_date?.slice(0, 4) === year);
@@ -43,8 +48,10 @@ export function CollectionsPage() {
         <div className="w-48"><SelectInput label="Agreement year" value={year} onChange={(e) => setYear(e.target.value)}><option value="">All years</option>
           {years.map((y) => <option key={y} value={y}>{y}</option>)}<option value="none">No agreement yet</option></SelectInput></div>
         <div className="w-64"><TextInput label="Search" placeholder="Customer, case, unit or agreement no." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+        {canSendLetters && (q.data?.totals.interest ?? 0) > 0 && <Button variant="secondary" onClick={() => setLetters(true)}><Percent className="size-4" aria-hidden />Interest letters</Button>}
         {rows.length > 0 && !project && <a href={exportUrl} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm ring-1 ring-line hover:bg-forest-50"><Download className="size-4" aria-hidden />Export CSV</a>}
       </div>
+      {letters && <InterestLettersDialog onClose={() => setLetters(false)} />}
       {q.isError && <ErrorState message={errorMessage(q.error, "Couldn’t load the collections.")} onRetry={() => void q.refetch()} />}
       {q.isPending && <div className="h-64 animate-pulse rounded-xl bg-white" />}
       {q.data && <>

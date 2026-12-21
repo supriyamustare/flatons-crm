@@ -5,8 +5,9 @@ import csv
 import io
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 
 from app.core.deps import DbSession, require_role
@@ -204,3 +205,65 @@ async def export(
             "Content-Disposition": f'attachment; filename="collections-{mis.today().isoformat()}.csv"'
         },
     )
+
+
+LETTER_ROLES = (
+    Role.admin,
+    Role.crm_manager,
+    Role.postsales_exec,
+    Role.finance,
+    Role.finance_approver,
+)
+LetterStaff = Annotated[User, Depends(require_role(*LETTER_ROLES))]
+
+
+class InterestLettersIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    demand_ids: list[int] | None = None  # None: every customer listed
+    email: bool = False
+
+
+@router.get("/interest-letters")
+async def interest_letters_preview(_: LetterStaff, db: DbSession) -> dict:
+    """Customers with interest on delayed payment due today, each with their latest sent demand (the
+    letter that would be updated)."""
+    from app.services import interest_letters
+
+    today = mis.today()
+    rows = await interest_letters.candidates(db, today)
+    return {"as_of": today, "rows": rows, "total": sum(r["interest"] for r in rows)}
+
+
+@router.post("/interest-letters")
+async def interest_letters_run(
+    body: InterestLettersIn, request: Request, user: LetterStaff, db: DbSession
+) -> dict:
+    """Update those letters with today's interest (and email them if asked), in the background."""
+    from app.services import interest_letters
+    from app.tasks import postsales as tasks
+
+    rows = await interest_letters.candidates(db, mis.today())
+    ids = [r["demand_id"] for r in rows]
+    if body.demand_ids is not None:
+        ids = [i for i in ids if i in set(body.demand_ids)]
+    if not ids:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "No customer has interest due today"
+        )
+    log_audit(
+        db,
+        action="demand_doc.interest_letters",
+        entity_type="collections",
+        entity_id=0,
+        actor=user,
+        details={"demands": len(ids), "email": body.email},
+        request=request,
+    )
+    await db.commit()
+    tasks.interest_letters.delay(user.id, ids, body.email)
+    what = "updated and emailed" if body.email else "updated"
+    return {
+        "queued": len(ids),
+        "message": f"{len(ids)} letter(s) being {what} in the background. "
+        "You'll get a notification when it's done.",
+    }
