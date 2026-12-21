@@ -1229,3 +1229,7 @@ demand; "Update N letter(s)" fills each of those letters again as of today (a ne
 an option to email them. It runs in the background (Celery task postsales.interest_letters) and notifies whoever
 started it. One letter per customer, since the latest letter already carries the earlier dues and all the interest.
 From the server: `poetry run python -m app.services.interest_letters` (add `--email` to email them).
+
+### A demand's interest covers only its own stages (21 Dec 2026)
+A letter's interest section (C) now covers the same stages as its (A) and (B): every stage up to the demand's last
+one. Before, an overdue stage after the demand was also charged in it (DMD-00062: Rs 449.31 too much).

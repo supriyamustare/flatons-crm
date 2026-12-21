@@ -31,9 +31,9 @@ async def explain(db, did: int, as_of: date) -> list[str]:
         return [f"DMD-{did:05d} not found"]
     case = await db.get(PostSalesCase, d.case_id)
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
-    b = await demand_interest.block(db, case, ledger, None, as_of)
     stages = svc.stages_of(d)
     top = max(stages)
+    b = await demand_interest.block(db, case, ledger, top, as_of)  # the stages in this letter
     out = [
         f"{svc.code(d)}  {d.stage_name}  status {d.status.value}  case {case.id}  "
         f"customer {case.booking.customer_name or case.booking.lead.name}",

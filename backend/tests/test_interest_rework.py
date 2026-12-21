@@ -440,3 +440,20 @@ async def test_the_interest_check_command_explains_a_demand(login_as, db, case):
     text = "\n".join(await interest_check.explain(db, did, mis.today()))
     assert "total dues towards interest now" in text and "Rs 0.00" not in text.split("now")[-1]
     assert interest_check.demand_id("DMD-00058") == 58
+
+
+async def test_a_letter_only_charges_interest_on_its_own_stages(login_as, db, case):
+    """DMD-00062 (Deep Singh): the letter's (C) included interest on a stage after the demand, which
+    isn't in its (A). A demand's interest covers only the stages up to its last one."""
+    await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)
+    later = next(i for i in ledger.schedule if i.seq > plinth.seq)
+    later.demanded_on, later.due_date = TODAY - timedelta(days=20), TODAY - timedelta(days=8)
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    everything = await demand_interest.block(db, c, ledger, None, TODAY)
+    assert {r["seq"] for r in everything["rows"]} >= {plinth.seq, later.seq}
+    mine = await demand_interest.block(db, c, ledger, plinth.seq, TODAY)
+    assert later.seq not in {r["seq"] for r in mine["rows"]}
+    assert mine["payable"] < everything["payable"]
+    assert mine["payable"] == demand_interest.for_stages(everything, plinth.seq)
