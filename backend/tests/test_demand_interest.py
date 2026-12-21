@@ -1,5 +1,5 @@
 """Interest on late payments, as in the company's formula sheet:
-consideration unpaid x (8.95% + 2%) / 365 x days late; GST unpaid x 18% / 365 x days late.
+consideration unpaid x (8.85% + 2%) / 365 x days late; GST unpaid x 18% / 365 x days late.
 On the whole stage (its share of the agreement value), day by day, with payments split proportionally."""
 
 from datetime import timedelta
@@ -49,9 +49,9 @@ async def test_interest_on_an_overdue_earlier_stage(login_as, db, case):
     assert (
         row["days"] == 15 and row["own_unpaid"] == plinth.amount and row["gst_unpaid"] == plinth.gst
     )
-    assert row["own_interest"] == round(demand_interest.simple(plinth.amount, 10.95, 15), 2)
+    assert row["own_interest"] == round(demand_interest.simple(plinth.amount, 10.85, 15), 2)
     assert row["gst_interest"] == round(demand_interest.simple(plinth.gst, 18, 15), 2)
-    assert b["own_rate"] == 10.95 and b["gst_rate"] == 18
+    assert b["own_rate"] == 10.85 and b["gst_rate"] == 18
     # a stage not yet past its due date has no interest
     assert [r["stage"] for r in b["rows"]] == ["Plinth"]
 
@@ -90,7 +90,7 @@ async def test_a_part_payment_stops_interest_on_what_it_paid_and_the_rest_runs_o
         row["own_unpaid"] == cu and row["gst_unpaid"] == gu
     )  # proportional, not consideration first
     assert row["own_interest"] == round(
-        demand_interest.simple(plinth.amount, 10.95, 5) + demand_interest.simple(cu, 10.95, 10), 2
+        demand_interest.simple(plinth.amount, 10.85, 5) + demand_interest.simple(cu, 10.85, 10), 2
     )
     assert row["gst_interest"] == round(
         demand_interest.simple(plinth.gst, 18, 5) + demand_interest.simple(gu, 18, 10), 2
@@ -171,7 +171,7 @@ async def test_the_letter_and_email_show_the_interest(login_as, db, case):
     assert (await crm.post(f"{url}/{d['id']}/issue", json={"method": "email"})).status_code == 200
     letter = (await crm.get(f"{url}/{d['id']}/letter")).json()
     interest = letter["interest"]
-    want = demand_interest.simple(plinth.amount, 10.95, 15) + demand_interest.simple(
+    want = demand_interest.simple(plinth.amount, 10.85, 15) + demand_interest.simple(
         plinth.gst, 18, 15
     )
     assert any(r["stage"] == "Plinth" and r["days"] == 15 for r in interest["rows"])
@@ -183,6 +183,6 @@ async def test_the_letter_and_email_show_the_interest(login_as, db, case):
     )
     assert (
         "Interest on delayed payment of Rs " in msg.body
-        and "10.95% a year" in msg.body
+        and "10.85% a year" in msg.body
         and "18% a year" in msg.body
     )

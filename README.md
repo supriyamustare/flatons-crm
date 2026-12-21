@@ -1218,3 +1218,7 @@ The Word/PDF letter is filled on the day it's sent, so section (C) shows only th
 Once its due date passes: Demands > Letter > "Update with today's interest" fills a new version as of today (interest
 on agreement value, on GST, GST on interest), and "Email to customer" sends that PDF (event demand_interest_update,
 template seeded approved by migration 8d3a5e6f2c10). The version first sent stays as it was.
+
+### Interest base rate 8.85% (18 Dec 2026)
+The built-in base rate (SBI highest MCLR, as in the manual working) is 8.85% + 2% = 10.85%; migration 9e4b6a7c3d21 sets
+it on projects that had no rate or 8.95%. Change it per project in Cost sheet settings › Interest on late payment.

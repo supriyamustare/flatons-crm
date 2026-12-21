@@ -1,6 +1,6 @@
 """Interest on delayed payments (the company's formula sheet):
 
-    consideration unpaid x (base rate + margin, 8.95% + 2% = 10.95% a year) / 365 x days late
+    consideration unpaid x (base rate + margin, 8.85% + 2% = 10.85% a year) / 365 x days late
     GST unpaid           x 18% a year                                         / 365 x days late
 
 How it is worked out, stage by stage, for every stage past its due date:
@@ -34,7 +34,7 @@ def rates(project) -> tuple[float, float, float]:
     """(base %, margin %, GST interest %) a year."""
     t = merged(project.cost_sheet, None)
     return (
-        float(t.get("interest_base_pct", 8.95)),
+        float(t.get("interest_base_pct", 8.85)),
         float(t.get("interest_margin_pct", 2.0)),
         float(t.get("gst_interest_pct", 18.0)),
     )

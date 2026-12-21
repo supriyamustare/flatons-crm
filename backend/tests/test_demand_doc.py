@@ -234,10 +234,10 @@ async def test_interest_shows_in_the_letter(login_as, db, case):
     xml = text_of(svc.path_of(doc.file_path))
     from app.services.demand_interest import simple
 
-    own = simple(plinth.amount, 10.95, 15)
+    own = simple(plinth.amount, 10.85, 15)
     assert (
         svc.money(own) in xml
-        and "8.95% + 2% = 10.95% per annum" in xml
+        and "8.85% + 2% = 10.85% per annum" in xml
         and "GST on interest @18%" in xml
     )
 
