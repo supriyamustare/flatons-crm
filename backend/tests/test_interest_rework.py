@@ -50,7 +50,7 @@ async def test_interest_is_on_the_whole_stage_even_with_a_home_loan(login_as, db
     c = await db.get(PostSalesCase, case)
     row = (await demand_interest.block(db, c, ledger, None, TODAY))["rows"][0]
     assert row["own_unpaid"] == plinth.amount and row["own_interest"] == round(
-        demand_interest.simple(plinth.amount, 10.95, 15), 2
+        demand_interest.simple(plinth.amount, 10.85, 15), 2
     )
 
 
@@ -65,7 +65,7 @@ async def test_interest_stays_after_a_late_payment_until_an_interest_receipt_cle
     c = await db.get(PostSalesCase, case)
     b = await demand_interest.block(db, c, ledger, None, TODAY)
     row = b["rows"][0]
-    want = round(demand_interest.simple(plinth.amount, 10.95, 10), 2) + round(
+    want = round(demand_interest.simple(plinth.amount, 10.85, 10), 2) + round(
         demand_interest.simple(plinth.gst, 18, 10), 2
     )
     assert row["paid_late"] and row["own_unpaid"] == 0 and row["days"] == 10
@@ -220,7 +220,7 @@ async def test_demands_carry_their_interest(login_as, db, case):
 async def test_interest_matches_the_hand_calculation_for_a_demand_past_its_due_date(
     login_as, db, case
 ):
-    """DMD-00053 (Sonal Rathore): unpaid slabs x 10.95% / 365 x days past the letter's due date, plus GST unpaid x 18%
+    """DMD-00053 (Sonal Rathore): unpaid slabs x 10.85% / 365 x days past the letter's due date, plus GST unpaid x 18%
     / 365 x days, plus 18% GST on the interest. A stage's provisional date from when its milestone was reached must not
     count once the letter gives it a due date."""
     from tests.test_demands import BANK, LEGAL, project_id, register_agreement, report
@@ -256,7 +256,7 @@ async def test_interest_matches_the_hand_calculation_for_a_demand_past_its_due_d
     stage = next(i for i in ledger.schedule if i.seq == seq)
     stage.due_date = TODAY - timedelta(days=5)
     await db.commit()
-    hand = round(stage.amount * 0.1095 / 365 * 5, 2) + round(stage.gst * 0.18 / 365 * 5, 2)
+    hand = round(stage.amount * 0.1085 / 365 * 5, 2) + round(stage.gst * 0.18 / 365 * 5, 2)
     hand = round(hand * 1.18, 2)  # + GST on interest: 18% of the interest
     row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == d["id"])
     assert abs(row["interest_today"] - hand) <= 1, (row["interest_today"], hand)
@@ -277,7 +277,7 @@ async def test_the_manual_sheet_one_day_late(login_as, db, case):
     plinth.amount, plinth.gst, plinth.due_date = 2_475_000, 24_750, TODAY - timedelta(days=1)
     c = await db.get(PostSalesCase, case)
     p = await db.get(Project, c.booking.project_id)
-    p.cost_sheet = {**(p.cost_sheet or {}), "interest_base_pct": 8.85, "interest_margin_pct": 2}
+    assert "interest_base_pct" not in (p.cost_sheet or {})  # the built-in rate: 8.85% + 2%
     await db.commit()
     b = await demand_interest.block(db, c, ledger, None, TODAY)
     row = next(r for r in b["rows"] if r["seq"] == plinth.seq)
@@ -314,7 +314,7 @@ async def test_no_interest_before_the_agreement(login_as, db, case):
     b = await demand_interest.block(db, c, ledger, None, TODAY)
     row = next(r for r in b["rows"] if r["stage"] == "Plinth")
     assert row["days"] == 10 and row["interest_from"] == (TODAY - timedelta(days=10)).isoformat()
-    assert row["own_interest"] == round(demand_interest.simple(plinth.amount, 10.95, 10), 2)
+    assert row["own_interest"] == round(demand_interest.simple(plinth.amount, 10.85, 10), 2)
 
 
 async def test_a_stage_due_after_the_agreement_carries_interest(login_as, db, case):
@@ -331,7 +331,7 @@ async def test_a_stage_due_after_the_agreement_carries_interest(login_as, db, ca
     assert [r["stage"] for r in b["rows"]] == ["Plinth"]  # the booking amount, due before, has none
     row = b["rows"][0]
     assert row["days"] == 5 and row["own_interest"] == round(
-        demand_interest.simple(plinth.amount, 10.95, 5), 2
+        demand_interest.simple(plinth.amount, 10.85, 5), 2
     )
 
 
