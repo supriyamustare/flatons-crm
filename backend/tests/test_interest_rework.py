@@ -538,3 +538,22 @@ async def test_the_repair_puts_each_slab_on_its_live_letters_due_date(login_as, 
     db.expire_all()
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     assert next(i for i in ledger.schedule if i.seq == seq).due_date == letter_due
+
+
+async def test_no_interest_paid_shows_as_none_received(login_as, db, case):
+    """DMD-00058 showed "interest received Rs 0.03" with no interest paid (rounding GST on interest per
+    slab vs on the total). With no Interest receipt, nothing is received."""
+    await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)
+    # DMD-00058's slabs: 2 x 4,50,000 + 4,500 GST and 7 x 2,25,000 + 2,250 GST, 5 days late
+    later = [i for i in sorted(ledger.schedule, key=lambda x: x.seq) if i.seq > plinth.seq][:8]
+    amounts = [(450_000, 4_500)] * 2 + [(225_000, 2_250)] * 7
+    for i, (amt, gst) in zip([plinth, *later], amounts, strict=False):
+        i.amount, i.gst = amt, gst
+        i.demanded_on, i.due_date = TODAY - timedelta(days=6), TODAY - timedelta(days=5)
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    own = {plinth.seq, *(i.seq for i in later)}
+    b = await demand_interest.block(db, c, ledger, max(own), TODAY, own)
+    assert b["received_gross"] == 0 and b["received"] == 0
+    assert b["payable"] == round(b["accrued"] + b["gst_on_accrued"], 2)

@@ -282,9 +282,16 @@ async def _block(
         and r.status == ReceiptStatus.confirmed
         and r.received_on <= as_of
     )
-    if payable_own is not None:  # receipts already applied across all the customer's stages
-        received_gross = round(max(0.0, gross - payable_own), 2)
     payable = round(max(0.0, gross - received_gross), 2)
+    if payable_own is not None:  # receipts already applied across all the customer's stages
+        # what was applied to these stages, counted the way for_stages counts (stage by stage)
+        stages_gross = sum(
+            r["own_interest"] + r["gst_interest"] + r["gst_on_interest"] for r in rows
+        )
+        received_gross = round(max(0.0, stages_gross - payable_own), 2)
+        if received_gross < 1:  # paise from rounding GST on interest per stage: nothing was paid
+            received_gross = 0.0
+        payable = round(max(0.0, gross - received_gross), 2)
     if payable < 1:  # less than a rupee left by rounding: settled
         payable = 0.0
     share = payable / gross if gross else 0.0  # what's left, split back into interest and GST on it
