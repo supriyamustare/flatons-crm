@@ -553,26 +553,10 @@ async def do_issue(
         db, case.booking.project, issued_on, svc.due_days(case.booking.project)
     )  # moved off holidays by the business calendar
     ledger = await _ledger(db, case.id)
-    # Stages the customer already had in a letter this one replaces (a corrected or revised version): their
-    # due date stays, so interest keeps running from when they first fell due.
-    sent_before: set[int] = set()
-    prev_id = d.supersedes_id
-    while prev_id:
-        prev = await db.get(Demand, prev_id)
-        if prev is None:
-            break
-        if prev.issued_at is not None:
-            sent_before.update(svc.stages_of(prev))
-        prev_id = prev.supersedes_id
-    # interest on payments made late, as on the day it's sent
+    # Every slab in this letter is due on this letter's due date: interest on a demand counts from its own
+    # letter's due date (manager's working, 22 Dec 2026). A revised or corrected letter restarts the count.
     for item in ledger.schedule:
         if item.seq in svc.stages_of(d):
-            # A revision after a part payment gives time to pay the rest, but interest keeps running from
-            # the stage's original due date, so that date stays.
-            if d.revised_for == "part_payment" and item.due_date is not None:
-                continue
-            if item.seq in sent_before and item.due_date is not None:
-                continue
             item.due_date = d.due_date
     # Interest is worked out after the stages take this letter's due date (a stage's provisional date from
     # when its milestone was reached no longer counts), as on the day it's sent.

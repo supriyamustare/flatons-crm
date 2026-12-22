@@ -184,6 +184,25 @@ async def block(
     as_of: date,
     only: set[int] | None = None,
 ) -> dict:
+    """See _block. With `only`, the customer's interest receipts are applied oldest stage first across all
+    their stages, and this block gets only what is left on its own stages."""
+    if only is None:
+        return await _block(db, case, ledger, before_seq, as_of, None)
+    full = await _block(db, case, ledger, None, as_of, None)
+    return await _block(
+        db, case, ledger, before_seq, as_of, only, for_stages(full, max(only), only)
+    )
+
+
+async def _block(
+    db,
+    case: PostSalesCase,
+    ledger: Ledger,
+    before_seq: int | None,
+    as_of: date,
+    only: set[int] | None = None,
+    payable_own: float | None = None,
+) -> dict:
     """Interest on every stage that is past its due date on `as_of` (including ones since paid late), less
     waivers and Interest receipts. With `before_seq` (a demand's last stage), only stages up to it count:
     the same stages as the letter's (A) and (B); a later stage's interest belongs to its own demand.
@@ -263,6 +282,8 @@ async def block(
         and r.status == ReceiptStatus.confirmed
         and r.received_on <= as_of
     )
+    if payable_own is not None:  # receipts already applied across all the customer's stages
+        received_gross = round(max(0.0, gross - payable_own), 2)
     payable = round(max(0.0, gross - received_gross), 2)
     if payable < 1:  # less than a rupee left by rounding: settled
         payable = 0.0
