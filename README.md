@@ -1239,3 +1239,9 @@ As in the manager's working: a demand's interest covers only its own slabs (dema
 not other instalments, even if they were paid late or are still unpaid (those carry interest on their own demand).
 DMD-00062: 4th + 5th + 6th Slab, Rs 6,01,800, 4 days late → 715.57 (Rs 716). Centralize › Interest letters now
 updates every sent demand with interest due on its own slabs. Centralize's Interest column still totals all stages.
+
+### Interest counts from each letter's own due date (22 Dec 2026)
+Manager's working (DMD-00057: sent 16 Dec, due 17 Dec, 5 days late on 22 Dec): every slab in a sent letter is due on
+that letter's due date, so a revised (part payment) or corrected letter restarts the count. Migration a1f5c3e7b9d2
+puts each slab of a sent demand on its live letter's due date. A demand's interest is limited to its own slabs, with
+the customer's interest receipts applied oldest slab first across all their slabs.

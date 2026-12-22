@@ -154,9 +154,9 @@ async def test_a_part_payment_prepares_a_revised_demand_for_approval(login_as, d
     db.expire_all()
     assert (await db.get(Demand, did)).status == DemandStatus.cancelled
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    assert (
-        next(i for i in ledger.schedule if i.seq == seq).due_date == original_due
-    )  # interest keeps running from here
+    rev_due = (await db.get(Demand, rev["id"])).due_date
+    # the revised letter restarts the count from its own due date (manager's working, 22 Dec 2026)
+    assert next(i for i in ledger.schedule if i.seq == seq).due_date == rev_due != original_due
     msg = await db.scalar(select(CommMessage).where(CommMessage.event == "demand_cancelled"))
     assert (
         msg is not None
@@ -335,9 +335,9 @@ async def test_a_stage_due_after_the_agreement_carries_interest(login_as, db, ca
     )
 
 
-async def test_a_corrected_letter_keeps_the_interest_already_running(login_as, db, case):
-    """Cancelling an overdue letter and sending a corrected version must not move the stage's due date:
-    otherwise the interest built up so far disappears and the new letter shows none."""
+async def test_a_corrected_letter_counts_from_its_own_due_date(login_as, db, case):
+    """DMD-00057 (manager's working): a corrected letter sent 16 Dec, due 17 Dec, is 5 days late on 22 Dec,
+    whatever the due date of the letter it replaced. Its slabs are due on its own due date."""
     fin, chk, d = await issued_demand(login_as, db, case)
     did, seq = d.id, d.stage_seq
     await customer_email(db, case)
@@ -359,9 +359,17 @@ async def test_a_corrected_letter_keeps_the_interest_already_running(login_as, d
     assert r.status_code == 200, r.text
     db.expire_all()
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    assert next(i for i in ledger.schedule if i.seq == seq).due_date == original_due
+    new_due = (await db.get(Demand, new["id"])).due_date
+    assert next(i for i in ledger.schedule if i.seq == seq).due_date == new_due != original_due
     after = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
-    assert after["interest_due"] > 0 and after["interest_today"] == before["interest_today"]
+    assert after["interest_due"] == 0 and after["interest_today"] == 0  # not yet due
+    # 5 days after the corrected letter's due date: 5 days of interest, not counted from the old date
+    stage = next(i for i in ledger.schedule if i.seq == seq)
+    stage.due_date = mis.today() - timedelta(days=5)
+    await db.commit()
+    late = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
+    want = demand_interest.simple(stage.amount, 10.85, 5) + demand_interest.simple(stage.gst, 18, 5)
+    assert late["interest_today"] == demand_interest.rupees(round(want, 2) * 1.18)
 
 
 async def test_centralize_shows_each_customers_interest_and_why_a_demand_has_none(
@@ -481,3 +489,52 @@ async def test_dmd_00062_matches_the_managers_working(login_as, db, case):
     assert round(av, 2) == 715.57 and round(av) == 716
     assert round(gst, 2) == round(demand_interest.simple(4_200, 18, 4), 2)  # 8.28
     assert b["payable"] == round(round(av + gst, 2) * 1.18, 2)
+
+
+async def test_interest_paid_on_one_slab_doesnt_reduce_another_demands_interest(login_as, db, case):
+    """A customer's interest receipts are applied oldest slab first across all their slabs: paying
+    Plinth's interest leaves the 1st Slab demand's interest as it is."""
+    fin, chk = await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)  # 15 days late
+    slab = next(i for i in sorted(ledger.schedule, key=lambda x: x.seq) if i.seq > plinth.seq)
+    slab.demanded_on, slab.due_date = TODAY - timedelta(days=10), TODAY - timedelta(days=5)
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    before = await demand_interest.block(db, c, ledger, slab.seq, TODAY, {slab.seq})
+    p = await demand_interest.block(db, c, ledger, plinth.seq, TODAY, {plinth.seq})
+    await pay(fin, chk, case, int(round(p["payable"])), "UTR-INT-P", source="interest")
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    c = await db.get(PostSalesCase, case)
+    assert (await demand_interest.block(db, c, ledger, plinth.seq, TODAY, {plinth.seq}))[
+        "payable"
+    ] == 0
+    after = await demand_interest.block(db, c, ledger, slab.seq, TODAY, {slab.seq})
+    # (paise from rounding the receipt to whole rupees go to the next slab)
+    assert before["payable"] > 0 and abs(after["payable"] - before["payable"]) <= 0.5
+
+
+async def test_the_repair_puts_each_slab_on_its_live_letters_due_date(login_as, db, case):
+    import importlib.util
+    from pathlib import Path
+
+    from sqlalchemy import text
+
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    db.expire_all()
+    letter_due = (await db.get(Demand, did)).due_date
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    next(i for i in ledger.schedule if i.seq == seq).due_date = mis.today() - timedelta(days=12)
+    await db.commit()
+    path = next(
+        Path(__file__).parent.parent.joinpath("alembic", "versions").glob("*a1f5c3e7b9d2*.py")
+    )
+    spec = importlib.util.spec_from_file_location("repair_live_due", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    await db.execute(text(m.REPAIR_SQL))
+    await db.commit()
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    assert next(i for i in ledger.schedule if i.seq == seq).due_date == letter_due
