@@ -1245,3 +1245,9 @@ Manager's working (DMD-00057: sent 16 Dec, due 17 Dec, 5 days late on 22 Dec): e
 that letter's due date, so a revised (part payment) or corrected letter restarts the count. Migration a1f5c3e7b9d2
 puts each slab of a sent demand on its live letter's due date. A demand's interest is limited to its own slabs, with
 the customer's interest receipts applied oldest slab first across all their slabs.
+
+### Check every demand's interest (22 Dec 2026)
+`poetry run python -m app.services.interest_check --all` lists every sent demand with its interest worked out two
+ways: the CRM's and straight from the formula (unpaid agreement value x 10.85% + unpaid GST x 18%, / 365 x days since
+the letter's due date, + 18% GST on that). MATCH / EXPLAINED (part paid during the delay, interest paid, waiver) /
+CHECK. Read-only.

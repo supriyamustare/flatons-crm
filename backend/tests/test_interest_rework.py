@@ -557,3 +557,38 @@ async def test_no_interest_paid_shows_as_none_received(login_as, db, case):
     b = await demand_interest.block(db, c, ledger, max(own), TODAY, own)
     assert b["received_gross"] == 0 and b["received"] == 0
     assert b["payable"] == round(b["accrued"] + b["gst_on_accrued"], 2)
+
+
+async def test_the_all_demands_check(login_as, db, case):
+    """interest_check --all: each sent demand's interest, the CRM's and straight from the formula."""
+    from app.services import interest_check
+
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    db.expire_all()
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    stage = next(i for i in ledger.schedule if i.seq == seq)
+    stage.due_date = mis.today() - timedelta(days=5)
+    amount, gst = stage.amount, stage.gst
+    await db.commit()
+    rows = await interest_check.audit(db, mis.today())
+    r = next(x for x in rows if x["demand"].startswith(f"DMD-{did:05d}"))
+    want = round(
+        round(demand_interest.simple(amount, 10.85, 5) + demand_interest.simple(gst, 18, 5), 2)
+        * 1.18,
+        2,
+    )
+    assert (r["days"], r["av_unpaid"], r["gst_unpaid"]) == ("5", amount, gst)
+    assert r["formula"] == want and abs(r["crm"] - want) < 1 and r["result"] == "MATCH"
+    # a part payment 2 days ago, during the delay: the CRM counts each day's unpaid amount
+    await pay(fin, chk, case, 100_000, "UTR-PART", stage=seq, days_ago=2)
+    db.expire_all()
+    r = next(
+        x
+        for x in await interest_check.audit(db, mis.today())
+        if x["demand"].startswith(f"DMD-{did:05d}")
+    )
+    assert r["result"] in ("MATCH", "EXPLAINED") and r["crm"] > r["formula"]
+    assert "paid in part during the delay" in r["why"]
+    text = "\n".join(interest_check.audit_lines([r], mis.today()))
+    assert f"DMD-{did:05d}" in text and "0 to check" in text

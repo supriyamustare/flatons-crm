@@ -1,6 +1,12 @@
 """Explain a demand's interest on delayed payment, stage by stage. Read-only.
 
     poetry run python -m app.services.interest_check DMD-00058
+    poetry run python -m app.services.interest_check --all      (every sent demand, checked)
+
+--all works out each sent demand's interest a second way, straight from the formula: for each of its
+slabs, (agreement value unpaid x 10.85% + GST unpaid x 18%) / 365 x days since the letter's due date,
+plus 18% GST on that. Where a customer paid part of a slab during the delay, the CRM counts each
+day on what was unpaid that day, so the two differ and the reason is shown.
 
 Prints the agreement registration date, each stage's due date, payments, days late, the three parts of
 the formulae sheet (interest on agreement value, on GST, GST on interest) and, where a stage has none, why."""
@@ -80,16 +86,112 @@ async def explain(db, did: int, as_of: date) -> list[str]:
     return out
 
 
+async def audit(db, as_of: date) -> list[dict]:
+    """Every sent demand: the CRM's interest and the straight formula's, side by side."""
+    from app.models.demand import DemandStatus
+    from app.models.payment import FundSource, Receipt, ReceiptStatus
+
+    out = []
+    demands = await db.scalars(
+        select(Demand).where(Demand.status == DemandStatus.issued).order_by(Demand.id)
+    )
+    for d in demands:
+        case = await db.get(PostSalesCase, d.case_id)
+        ledger = await db.scalar(select(Ledger).where(Ledger.case_id == d.case_id))
+        if case is None or ledger is None:
+            continue
+        own = set(svc.stages_of(d))
+        b = await demand_interest.block(db, case, ledger, max(own), as_of, own)
+        crm = demand_interest.for_stages(b, max(own), own)
+        receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
+        pays = demand_interest.stage_payments(receipts, as_of)
+        agreed = date.fromisoformat(b["agreement_on"]) if b["agreement_on"] else None
+        av_unpaid = gst_unpaid = 0
+        formula = 0.0
+        reasons = set()
+        days_shown = set()
+        for i in ledger.schedule:
+            if i.seq not in own or not i.due_date or i.due_date >= as_of or agreed is None:
+                continue
+            paid_av, paid_gst = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
+            av, gst = i.amount - paid_av, i.gst - paid_gst
+            start = max(i.due_date, agreed)
+            days = max(0, (as_of - start).days)
+            if av or gst:
+                days_shown.add(days)
+            av_unpaid, gst_unpaid = av_unpaid + av, gst_unpaid + gst
+            formula += demand_interest.simple(av, b["own_rate"], days) + demand_interest.simple(
+                gst, b["gst_rate"], days
+            )
+            if any(dt > start for dt, *_ in pays.get(i.seq, [])):
+                reasons.add("paid in part during the delay (CRM counts each day's unpaid amount)")
+        formula = round(round(formula, 2) * (1 + b["gst_on_interest_rate"] / 100), 2)
+        interest_paid = sum(
+            r.amount
+            for r in receipts
+            if r.source == FundSource.interest and r.status == ReceiptStatus.confirmed
+        )
+        if interest_paid:
+            reasons.add(f"interest paid Rs {interest_paid:,}")
+        if any(r.get("waived_pct") for r in b["rows"]):
+            reasons.add("interest waived")
+        diff = round(crm - formula, 2)
+        result = "MATCH" if abs(diff) < 1 else ("EXPLAINED" if reasons else "CHECK")
+        bk = case.booking
+        out.append(
+            {
+                "demand": svc.code(d),
+                "customer": bk.customer_name or bk.lead.name,
+                "slabs": d.stage_name,
+                "due": d.due_date,
+                "days": ",".join(str(x) for x in sorted(days_shown)) or "0",
+                "av_unpaid": av_unpaid,
+                "gst_unpaid": gst_unpaid,
+                "formula": formula,
+                "crm": round(crm, 2),
+                "on_letter": d.interest_due,
+                "result": result,
+                "why": "; ".join(sorted(reasons)),
+            }
+        )
+    return out
+
+
+def audit_lines(rows: list[dict], as_of: date) -> list[str]:
+    head = (
+        f"{'demand':14} {'customer':18} {'due':10} {'days':>5} {'AV unpaid':>11} {'GST unpaid':>10}"
+        f" {'formula':>10} {'CRM':>10} {'on letter':>9}  result"
+    )
+    lines = [f"Interest on every sent demand as of {as_of} (incl. 18% GST on the interest)", head]
+    for r in rows:
+        lines.append(
+            f"{r['demand'][:14]:14} {r['customer'][:18]:18} {str(r['due']):10} {r['days']:>5}"
+            f" {r['av_unpaid']:>11,} {r['gst_unpaid']:>10,} {r['formula']:>10,.2f} {r['crm']:>10,.2f}"
+            f" {r['on_letter']:>9,}  {r['result']}" + (f"  ({r['why']})" if r["why"] else "")
+        )
+    n = {k: sum(1 for r in rows if r["result"] == k) for k in ("MATCH", "EXPLAINED", "CHECK")}
+    lines.append(
+        f"{len(rows)} demand(s): {n['MATCH']} match the formula, {n['EXPLAINED']} differ for the "
+        f"reason shown, {n['CHECK']} to check. 'on letter' = the interest printed when it was sent."
+    )
+    return lines
+
+
 async def main(arg: str) -> None:
     from app.core.db import SessionLocal
     from app.services.demands import ist_today
 
     async with SessionLocal() as db:
-        for line in await explain(db, demand_id(arg), ist_today()):
+        today = ist_today()
+        if arg == "--all":
+            lines = audit_lines(await audit(db, today), today)
+        else:
+            lines = await explain(db, demand_id(arg), today)
+        for line in lines:
             print(line)
 
 
 if __name__ == "__main__":  # pragma: no cover
     if len(sys.argv) != 2:
-        raise SystemExit("Usage: python -m app.services.interest_check DMD-00058")
+        raise SystemExit("Usage: python -m app.services.interest_check DMD-00058  (or --all)")
     asyncio.run(main(sys.argv[1]))
