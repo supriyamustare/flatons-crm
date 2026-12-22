@@ -177,11 +177,18 @@ async def agreement_date(db, case: PostSalesCase) -> date | None:
 
 
 async def block(
-    db, case: PostSalesCase, ledger: Ledger, before_seq: int | None, as_of: date
+    db,
+    case: PostSalesCase,
+    ledger: Ledger,
+    before_seq: int | None,
+    as_of: date,
+    only: set[int] | None = None,
 ) -> dict:
     """Interest on every stage that is past its due date on `as_of` (including ones since paid late), less
     waivers and Interest receipts. With `before_seq` (a demand's last stage), only stages up to it count:
-    the same stages as the letter's (A) and (B); a later stage's interest belongs to its own demand."""
+    the same stages as the letter's (A) and (B); a later stage's interest belongs to its own demand.
+    With `only` (a demand's own stages), interest is charged on those stages alone: a demand charges
+    interest only on the slabs it demands, not on other instalments (manager's working, 22 Dec 2026)."""
     project = case.booking.project
     agreed_on = await agreement_date(db, case)
     base, margin, gst_pct = rates(project)
@@ -219,6 +226,8 @@ async def block(
             for i in ledger.schedule
         }
     for i in sorted(schedule, key=lambda x: x.seq):
+        if only is not None and i.seq not in only:
+            continue  # not a slab this demand asks for
         if before_seq is not None and i.seq > before_seq:
             continue  # after this demand's stages: not in its letter
         if not i.due_date or not ledger_svc.is_due(i, as_of):
@@ -281,16 +290,16 @@ async def block(
     }
 
 
-def for_stages(b: dict, upto_seq: int) -> float:
-    """Interest still to pay (incl. GST on it) on stages up to and including `upto_seq`, from a block.
-    Interest receipts settle the oldest stages' interest first."""
+def for_stages(b: dict, upto_seq: int, only: set[int] | None = None) -> float:
+    """Interest still to pay (incl. GST on it) on stages up to and including `upto_seq` (or, with `only`,
+    on those stages alone), from a block. Interest receipts settle the oldest stages' interest first."""
     left = b["received_gross"]
     total = 0.0
     for r in sorted(b["rows"], key=lambda r: r["seq"]):
         x = r["own_interest"] + r["gst_interest"] + r.get("gst_on_interest", 0.0)
         take = min(left, x)
         left, x = left - take, x - take
-        if r["seq"] <= upto_seq:
+        if (r["seq"] in only) if only is not None else (r["seq"] <= upto_seq):
             total += x
     return round(total, 2) if total >= 1 else 0.0
 

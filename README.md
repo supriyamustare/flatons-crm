@@ -1233,3 +1233,9 @@ From the server: `poetry run python -m app.services.interest_letters` (add `--em
 ### A demand's interest covers only its own stages (21 Dec 2026)
 A letter's interest section (C) now covers the same stages as its (A) and (B): every stage up to the demand's last
 one. Before, an overdue stage after the demand was also charged in it (DMD-00062: Rs 449.31 too much).
+
+### A demand charges interest only on the slabs it demands (22 Dec 2026)
+As in the manager's working: a demand's interest covers only its own slabs (demand_interest.block(..., only=...)),
+not other instalments, even if they were paid late or are still unpaid (those carry interest on their own demand).
+DMD-00062: 4th + 5th + 6th Slab, Rs 6,01,800, 4 days late → 715.57 (Rs 716). Centralize › Interest letters now
+updates every sent demand with interest due on its own slabs. Centralize's Interest column still totals all stages.

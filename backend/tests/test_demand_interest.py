@@ -120,7 +120,7 @@ async def test_rates_come_from_the_project(login_as, db, case):
     )
 
 
-async def test_the_letter_and_email_show_the_interest(login_as, db, case):
+async def test_a_demand_carries_only_its_own_slabs_interest(login_as, db, case):
     from tests.test_demands import BANK, LEGAL, project_id, report
 
     e = comms.EVENTS["demand_issued"]
@@ -169,20 +169,18 @@ async def test_the_letter_and_email_show_the_interest(login_as, db, case):
     await fin.post(f"{url}/{d['id']}/submit")
     await chk.post(f"{url}/{d['id']}/approve")
     assert (await crm.post(f"{url}/{d['id']}/issue", json={"method": "email"})).status_code == 200
+    # A demand charges interest only on its own slabs: the 1st Slab letter carries none of Plinth's
     letter = (await crm.get(f"{url}/{d['id']}/letter")).json()
-    interest = letter["interest"]
-    want = demand_interest.simple(plinth.amount, 10.85, 15) + demand_interest.simple(
-        plinth.gst, 18, 15
-    )
-    assert any(r["stage"] == "Plinth" and r["days"] == 15 for r in interest["rows"])
-    assert interest["total"] >= round(want, 2)
+    assert letter["interest"]["rows"] == [] and letter["interest"]["payable"] == 0
     msg = await db.scalar(
         select(CommMessage).where(
             CommMessage.event == "demand_issued", CommMessage.channel == "email"
         )
     )
-    assert (
-        "Interest on delayed payment of Rs " in msg.body
-        and "10.85% a year" in msg.body
-        and "18% a year" in msg.body
+    assert "Interest on delayed payment" not in msg.body
+    # Plinth's interest (15 days late) stays on Plinth's own demand
+    want = demand_interest.simple(plinth.amount, 10.85, 15) + demand_interest.simple(
+        plinth.gst, 18, 15
     )
+    p = next(x for x in (await fin.get(url)).json()["demands"] if x["stage_name"] == "Plinth")
+    assert p["interest_today"] == demand_interest.rupees(round(want, 2) * 1.18)

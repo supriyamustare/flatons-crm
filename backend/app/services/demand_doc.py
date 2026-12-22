@@ -81,7 +81,9 @@ async def context(
     from app.services.demands import receipts_for
 
     f = figures(ledger, await receipts_for(db, case.id), d.stage_seq, as_of)
-    interest = await demand_interest.block(db, case, ledger, d.stage_seq, as_of)
+    from app.services.demands import stages_of
+
+    interest = await demand_interest.block(db, case, ledger, d.stage_seq, as_of, set(stages_of(d)))
     # interest still to be paid (after Interest receipts), split back into its consideration and GST parts
     share = interest["total"] / interest["accrued"] if interest["accrued"] else 0
     own_i = round(sum(r["own_interest"] for r in interest["rows"]) * share, 2)

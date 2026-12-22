@@ -265,8 +265,9 @@ async def email_interest_letter(
     from app.services import demands as dsvc
 
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
-    b = await demand_interest.block(db, case, ledger, d.stage_seq, doc.as_of)
-    interest = demand_interest.rupees(demand_interest.for_stages(b, max(dsvc.stages_of(d))))
+    own = set(dsvc.stages_of(d))
+    b = await demand_interest.block(db, case, ledger, d.stage_seq, doc.as_of, own)
+    interest = demand_interest.rupees(demand_interest.for_stages(b, max(own), own))
     sent = await comms.emit(
         db,
         "demand_interest_update",

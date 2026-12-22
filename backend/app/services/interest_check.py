@@ -33,7 +33,9 @@ async def explain(db, did: int, as_of: date) -> list[str]:
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
     stages = svc.stages_of(d)
     top = max(stages)
-    b = await demand_interest.block(db, case, ledger, top, as_of)  # the stages in this letter
+    b = await demand_interest.block(
+        db, case, ledger, top, as_of, set(stages)
+    )  # this demand's slabs
     out = [
         f"{svc.code(d)}  {d.stage_name}  status {d.status.value}  case {case.id}  "
         f"customer {case.booking.customer_name or case.booking.lead.name}",
@@ -72,7 +74,7 @@ async def explain(db, did: int, as_of: date) -> list[str]:
         f"  interest accrued (AV + GST): Rs {b['accrued']:,.2f}   GST on it: Rs {b['gst_on_accrued']:,.2f}"
         f"   interest received: Rs {b['received_gross']:,.2f}",
         f"  total dues towards interest now (stages up to this demand): "
-        f"Rs {demand_interest.for_stages(b, top):,.2f}",
+        f"Rs {demand_interest.for_stages(b, top, set(stages)):,.2f}",
         "  (* = stages this demand covers)",
     ]
     return out
