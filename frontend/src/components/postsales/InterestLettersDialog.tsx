@@ -21,7 +21,7 @@ export function InterestLettersDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Update demand letters with today’s interest" onClose={onClose}>
       <div className="space-y-3 text-sm">
-        <p className="text-muted">For each customer with interest on delayed payment due, their latest sent demand letter is filled again as of today: (A) all unpaid dues, and (C) interest on the agreement value, on GST and GST on interest @18%. One letter per customer, as it already includes the earlier slabs. The letters sent before stay as they were.</p>
+        <p className="text-muted">Every sent demand with interest on delayed payment due is filled again as of today: (A) all unpaid dues, and (C) interest on the agreement value, on GST and GST on interest @18%. Each demand charges interest only on the slabs it demands. The letters sent before stay as they were.</p>
         {q.isPending && <Spinner />}
         {q.isError && <ErrorState message={errorMessage(q.error, "Couldn’t load the list.")} onRetry={() => void q.refetch()} />}
         {q.data && rows.length === 0 && <p className="rounded-lg bg-paper p-3">No customer has interest due today.</p>}

@@ -130,7 +130,8 @@ async def _case(db: DbSession, case_id: int) -> PostSalesCase:
 
 def _no_interest_note(b: dict, d: Demand) -> str | None:
     """Why an issued demand shows no interest today, from the reasons for its stages."""
-    if demand_interest.for_stages(b, max(svc.stages_of(d))) > 0:
+    own = set(svc.stages_of(d))
+    if demand_interest.for_stages(b, max(own), own) > 0:
         return None
     why = b.get("no_interest_why", {})
     reasons = list(dict.fromkeys(why[s] for s in svc.stages_of(d) if s in why))
@@ -247,7 +248,9 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
                 else None,
                 outstanding_now=stage_out,
                 interest_today=demand_interest.rupees(
-                    demand_interest.for_stages(today_interest, max(svc.stages_of(d)))
+                    demand_interest.for_stages(
+                        today_interest, max(svc.stages_of(d)), set(svc.stages_of(d))
+                    )
                 )
                 if today_interest is not None and d.status == DemandStatus.issued
                 else None,
@@ -598,7 +601,9 @@ async def do_issue(
         datetime.now(UTC),
         method,
     )
-    interest = await demand_interest.block(db, case, ledger, d.stage_seq, issued_on)
+    interest = await demand_interest.block(
+        db, case, ledger, d.stage_seq, issued_on, set(svc.stages_of(d))
+    )
     d.interest_due = demand_interest.rupees(interest["payable"])
     if d.letter:
         d.letter = {**d.letter, "due_date": d.due_date.isoformat(), "interest": interest}
@@ -710,10 +715,11 @@ async def letter(case_id: int, did: int, request: Request, user: Viewer, db: DbS
     today_block = None
     if d.status == DemandStatus.issued:
         b = await demand_interest.block(db, case, await _ledger(db, case_id), None, today())
-        top = max(svc.stages_of(d))
-        rows = [r for r in b["rows"] if r["seq"] <= top]
+        own = set(svc.stages_of(d))
+        top = max(own)
+        rows = [r for r in b["rows"] if r["seq"] in own]
         if rows:
-            payable = demand_interest.for_stages(b, top)
+            payable = demand_interest.for_stages(b, top, own)
             gross = sum(r["own_interest"] + r["gst_interest"] + r["gst_on_interest"] for r in rows)
             share = payable / gross if gross else 0
             interest = round(sum(r["own_interest"] + r["gst_interest"] for r in rows) * share, 2)

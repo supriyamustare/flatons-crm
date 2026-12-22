@@ -152,7 +152,7 @@ async def new_demand(
     for s in seqs:  # every stage in it counts as demanded from now
         by_seq[s].demanded_on = by_seq[s].demanded_on or today
     stage, earlier = amounts(ledger, await receipts_for(db, case.id), seqs, today)
-    interest = await demand_interest.block(db, case, ledger, seq, today)
+    interest = await demand_interest.block(db, case, ledger, seq, today, set(seqs))
     d = Demand(
         case_id=case.id,
         stage_seq=seq,
@@ -191,7 +191,7 @@ async def refresh_figures(
 ) -> None:
     """Recompute what a not-yet-issued demand asks for: its stages still unpaid, earlier dues, and interest."""
     stage, earlier = amounts(ledger, await receipts_for(db, case.id), stages_of(d), today)
-    interest = await demand_interest.block(db, case, ledger, d.stage_seq, today)
+    interest = await demand_interest.block(db, case, ledger, d.stage_seq, today, set(stages_of(d)))
     d.stage_amount, d.previous_dues, d.total_due = stage, earlier, stage + earlier
     d.interest_due = demand_interest.rupees(interest["payable"])
 
@@ -425,7 +425,9 @@ async def letter(db: AsyncSession, demand: Demand, case: PostSalesCase, ledger: 
             "branch": bank.branch if bank else None,
         },
         "notes": notes,
-        "interest": await demand_interest.block(db, case, ledger, demand.stage_seq, ist_today()),
+        "interest": await demand_interest.block(
+            db, case, ledger, demand.stage_seq, ist_today(), set(stages_of(demand))
+        ),
     }
 
 

@@ -226,15 +226,19 @@ async def test_who_can_prepare_it(login_as, db, case):
 async def test_interest_shows_in_the_letter(login_as, db, case):
     pid, crm, url, did = await approved(login_as, db, case, name="1st Slab")
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    # the slab this demand asks for is 15 days past due; Plinth (another instalment) 20 days
+    slab = next(i for i in ledger.schedule if i.name == "1st Slab")
+    slab.demanded_on, slab.due_date = TODAY - timedelta(days=30), TODAY - timedelta(days=15)
     plinth = next(i for i in ledger.schedule if i.name == "Plinth")
-    plinth.demanded_on, plinth.due_date = TODAY - timedelta(days=30), TODAY - timedelta(days=15)
+    plinth.demanded_on, plinth.due_date = TODAY - timedelta(days=35), TODAY - timedelta(days=20)
     await db.commit()
     s = (await crm.post(f"{url}/{did}/doc/create", json={"replace": True})).json()
     doc = await db.get(DemandDoc, s["versions"][0]["id"])
     xml = text_of(svc.path_of(doc.file_path))
     from app.services.demand_interest import simple
 
-    own = simple(plinth.amount, 10.85, 15)
+    own = simple(slab.amount, 10.85, 15)  # only this demand's slab: none on Plinth
+    assert svc.money(own + simple(plinth.amount, 10.85, 20)) not in xml
     assert (
         svc.money(own) in xml
         and "8.85% + 2% = 10.85% per annum" in xml
@@ -330,8 +334,8 @@ async def test_a_sent_letter_can_be_updated_with_todays_interest_and_emailed(log
 async def test_every_customers_letter_can_be_updated_with_todays_interest(
     login_as, db, case, monkeypatch
 ):
-    """Centralize › Interest letters: one letter per customer (their latest sent demand, which carries all
-    the earlier dues and interest), updated with today's interest and optionally emailed."""
+    """Centralize › Interest letters: every sent demand with interest due on its own slabs, updated with
+    today's interest and optionally emailed."""
     import re
 
     from app.models.postsales import CustomerProfile
@@ -374,9 +378,9 @@ async def test_every_customers_letter_can_be_updated_with_todays_interest(
         )
     )
     await db.commit()
-    live = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == slab["id"])
+    live = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == plinth_id)
     rows = (await fin.get("/api/collections/interest-letters")).json()["rows"]
-    assert [(r["demand_id"], r["interest"]) for r in rows] == [(slab["id"], live["interest_today"])]
+    assert [(r["demand_id"], r["interest"]) for r in rows] == [(plinth_id, live["interest_today"])]
     # staff start it; it runs in the background
     queued = []
     monkeypatch.setattr(tasks.interest_letters, "delay", lambda *a: queued.append(a))
@@ -385,24 +389,22 @@ async def test_every_customers_letter_can_be_updated_with_todays_interest(
     r = await fin.post("/api/collections/interest-letters", json={"email": True})
     assert r.status_code == 200 and r.json()["queued"] == 1
     user_id, ids, email = queued[0]
-    assert ids == [slab["id"]] and email is True
+    assert ids == [plinth_id] and email is True  # 1st Slab isn't late: nothing to update
     # what the background job does
     done = await interest_letters.update(db, TODAY, user_id, ids, email)
     assert (done["updated"], done["emailed"], done["failed"]) == (1, 1, [])
     v = await db.scalar(
-        select(DemandDoc)
-        .where(DemandDoc.demand_id == slab["id"])
-        .order_by(DemandDoc.version.desc())
+        select(DemandDoc).where(DemandDoc.demand_id == plinth_id).order_by(DemandDoc.version.desc())
     )
     assert v.source == "interest" and v.as_of == TODAY and v.sent_to == "anita@example.com"
     t = " ".join(re.sub(r"<[^>]+>", " ", text_of(svc.path_of(v.file_path))).split())
     shown = t[t.find("Total Dues Towards Interest") :].split()[4]
     assert round(float(shown.replace(",", ""))) == live["interest_today"]
-    # the Plinth letter isn't updated separately (its interest is in the 1st Slab letter)
+    # the 1st Slab letter isn't updated: a demand carries only its own slabs' interest
     assert (
         await db.scalar(
             select(DemandDoc).where(
-                DemandDoc.demand_id == plinth_id, DemandDoc.source == "interest"
+                DemandDoc.demand_id == slab["id"], DemandDoc.source == "interest"
             )
         )
         is None

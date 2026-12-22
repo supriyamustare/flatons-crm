@@ -457,3 +457,27 @@ async def test_a_letter_only_charges_interest_on_its_own_stages(login_as, db, ca
     assert later.seq not in {r["seq"] for r in mine["rows"]}
     assert mine["payable"] < everything["payable"]
     assert mine["payable"] == demand_interest.for_stages(everything, plinth.seq)
+
+
+async def test_dmd_00062_matches_the_managers_working(login_as, db, case):
+    """Manager's working (22 Dec 2026): a demand charges interest only on the slabs it demands.
+    DMD-00062: 4th + 5th + 6th Slab, Rs 6,01,800 of agreement value, 4 days late:
+    6,01,800 x 10.85% / 365 x 4 = 715.57 (Rs 716). An earlier instalment, also late, isn't charged."""
+    await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)  # an earlier instalment, 15 days late
+    slabs = [i for i in sorted(ledger.schedule, key=lambda x: x.seq) if i.seq > plinth.seq][:3]
+    for i, (amt, gst) in zip(
+        slabs, [(181_800, 0), (210_000, 2_100), (210_000, 2_100)], strict=True
+    ):
+        i.amount, i.gst = amt, gst
+        i.demanded_on, i.due_date = TODAY - timedelta(days=5), TODAY - timedelta(days=4)
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    own = {i.seq for i in slabs}
+    b = await demand_interest.block(db, c, ledger, max(own), TODAY, own)
+    assert {r["seq"] for r in b["rows"]} == own  # Plinth isn't in this demand
+    av = sum(r["own_interest"] for r in b["rows"])
+    gst = sum(r["gst_interest"] for r in b["rows"])
+    assert round(av, 2) == 715.57 and round(av) == 716
+    assert round(gst, 2) == round(demand_interest.simple(4_200, 18, 4), 2)  # 8.28
+    assert b["payable"] == round(round(av + gst, 2) * 1.18, 2)
