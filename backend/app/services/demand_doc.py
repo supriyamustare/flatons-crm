@@ -5,6 +5,7 @@
 (C) interest on delayed payment (the formula sheet, see demand_interest), plus GST on that interest.
 Each payment covers a stage's consideration and GST in the stage's own ratio (a GST payment clears GST first)."""
 
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -81,9 +82,7 @@ async def context(
     from app.services.demands import receipts_for
 
     f = figures(ledger, await receipts_for(db, case.id), d.stage_seq, as_of)
-    from app.services.demands import stages_of
-
-    interest = await demand_interest.block(db, case, ledger, d.stage_seq, as_of, set(stages_of(d)))
+    interest = await demand_interest.for_demand(db, case, ledger, d, as_of)
     # interest still to be paid (after Interest receipts), split back into its consideration and GST parts
     share = interest["total"] / interest["accrued"] if interest["accrued"] else 0
     own_i = round(sum(r["own_interest"] for r in interest["rows"]) * share, 2)
@@ -162,6 +161,29 @@ def store(data: bytes, ext: str = "docx") -> str:
     name = f"{uuid.uuid4().hex}.{ext}"
     (folder / name).write_bytes(data)
     return name
+
+
+_DUE_RE = re.compile(r"i\.\s*e\.?\s*,?\s*by\s+(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", re.I)
+
+
+def printed_due(path: Path) -> date | None:
+    """The due date printed in a demand letter ("... within N days, i.e. by 15-12-2026 (calculated from
+    the demand date) ..."): the date the customer was told, and the one interest counts from."""
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(path) as z:
+            xml = z.read("word/document.xml").decode("utf-8", "replace")
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return None
+    text = " ".join(re.sub(r"<[^>]+>", "", re.sub(r"</w:p>", " ", xml)).split())
+    m = _DUE_RE.search(text)
+    if not m:
+        return None
+    try:
+        return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    except ValueError:
+        return None
 
 
 def path_of(stored: str) -> Path:

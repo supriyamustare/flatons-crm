@@ -15,7 +15,7 @@ from app.models.comms import CommMessage, CommTemplate
 from app.models.demand import Demand, DemandStatus
 from app.models.demand_doc import DemandDoc
 from app.models.ledger import Ledger
-from app.services import comms
+from app.services import comms, demand_interest
 from app.services import demand_doc as svc
 from tests import test_ledger
 from tests.test_demands import BANK, LEGAL, approved_ledger, project_id, register_agreement, report
@@ -288,7 +288,7 @@ async def test_a_sent_letter_can_be_updated_with_todays_interest_and_emailed(log
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     d = await db.get(Demand, did)
     stage = next(i for i in ledger.schedule if i.seq == d.stage_seq)
-    stage.due_date = TODAY - timedelta(days=5)
+    stage.due_date = d.due_date = TODAY - timedelta(days=5)  # the letter's due date too
     await db.commit()
     live = next(x for x in (await crm.get(url)).json()["demands"] if x["id"] == did)
     assert live["interest_today"] > 0
@@ -363,6 +363,7 @@ async def test_every_customers_letter_can_be_updated_with_todays_interest(
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     d = await db.get(Demand, plinth_id)
     next(i for i in ledger.schedule if i.seq == d.stage_seq).due_date = TODAY - timedelta(days=5)
+    d.due_date = TODAY - timedelta(days=5)  # the letter's due date
     p = await db.scalar(select(CustomerProfile).where(CustomerProfile.case_id == case))
     p.email = "anita@example.com"
     e = comms.EVENTS["demand_interest_update"]
@@ -423,3 +424,66 @@ async def test_the_interest_letters_job_tells_whoever_asked(login_as, db):
     assert text == "0 letter(s) updated with today's interest"
     n = await db.scalar(select(Notification).where(Notification.user_id == user.id))
     assert n.type == "interest_letters" and n.body == text and n.link == "/collections"
+
+
+async def test_interest_counts_from_the_due_date_printed_on_the_sent_letter(login_as, db, case):
+    """DMD-00047 (manager's working): the letter was made on its demand date and edited in Word, so it
+    went out as it was: "within 1 days, i.e. by 15-12-2026 (calculated from the demand date)", though it
+    was sent later. Interest counts from that printed date, not from a date counted from the send day."""
+    from app.api import demand_doc as doc_api
+    from app.models.postsales import PostSalesCase
+
+    pid, crm, url, did = await approved(login_as, db, case, name="Plinth")
+    c = await db.get(PostSalesCase, case)
+    d = await db.get(Demand, did)
+    made_on, printed = TODAY - timedelta(days=8), TODAY - timedelta(days=7)
+    v = await doc_api.generate(db, c, d, None, made_on, printed)
+    data = svc.path_of(v.file_path).read_bytes()
+    edited = await doc_api._new_version(db, d, data, "edited", None)  # saved in the Word editor
+    await db.commit()
+    assert svc.printed_due(svc.path_of(edited.file_path)) == printed
+    if not edited.pdf_path:
+        await doc_api.make_pdf(edited)
+        await db.commit()
+    r = await crm.post(f"{url}/{did}/issue", json={"method": "email"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    d = await db.get(Demand, did)
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    assert d.due_date == printed
+    assert next(i for i in ledger.schedule if i.seq == d.stage_seq).due_date == printed
+    fin, _ = await login_as(Role.finance)
+    row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
+    stage = next(i for i in ledger.schedule if i.seq == d.stage_seq)
+    want = demand_interest.simple(stage.amount, 10.85, 7) + demand_interest.simple(stage.gst, 18, 7)
+    assert row["interest_today"] == demand_interest.rupees(round(want, 2) * 1.18)  # 7 days
+
+
+async def test_the_repair_reads_the_due_date_from_each_sent_letter(login_as, db, case):
+    import importlib.util
+    from pathlib import Path
+
+    pid, crm, url, did = await approved(login_as, db, case, name="Plinth")
+    assert (await crm.post(f"{url}/{did}/issue", json={"method": "email"})).status_code == 200
+    db.expire_all()
+    d = await db.get(Demand, did)
+    sent_due = d.due_date
+    # the stored due date drifted from the one printed in the sent letter
+    d.due_date = sent_due + timedelta(days=3)
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    next(i for i in ledger.schedule if i.seq == d.stage_seq).due_date = sent_due + timedelta(days=3)
+    await db.commit()
+    path = next(
+        Path(__file__).parent.parent.joinpath("alembic", "versions").glob("*b7d2e4f6a8c1*.py")
+    )
+    spec = importlib.util.spec_from_file_location("repair_printed_due", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    changed = await db.run_sync(lambda s: m.repair(s.connection()))
+    await db.commit()
+    assert changed == 1
+    db.expire_all()
+    d = await db.get(Demand, did)
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    assert d.due_date == sent_due
+    assert next(i for i in ledger.schedule if i.seq == d.stage_seq).due_date == sent_due

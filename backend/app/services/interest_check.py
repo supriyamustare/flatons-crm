@@ -39,9 +39,7 @@ async def explain(db, did: int, as_of: date) -> list[str]:
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
     stages = svc.stages_of(d)
     top = max(stages)
-    b = await demand_interest.block(
-        db, case, ledger, top, as_of, set(stages)
-    )  # this demand's slabs
+    b = await demand_interest.for_demand(db, case, ledger, d, as_of)  # this demand's slabs
     out = [
         f"{svc.code(d)}  {d.stage_name}  status {d.status.value}  case {case.id}  "
         f"customer {case.booking.customer_name or case.booking.lead.name}",
@@ -101,7 +99,7 @@ async def audit(db, as_of: date) -> list[dict]:
         if case is None or ledger is None:
             continue
         own = set(svc.stages_of(d))
-        b = await demand_interest.block(db, case, ledger, max(own), as_of, own)
+        b = await demand_interest.for_demand(db, case, ledger, d, as_of)
         crm = demand_interest.for_stages(b, max(own), own)
         receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
         pays = demand_interest.stage_payments(receipts, as_of)
@@ -111,11 +109,11 @@ async def audit(db, as_of: date) -> list[dict]:
         reasons = set()
         days_shown = set()
         for i in ledger.schedule:
-            if i.seq not in own or not i.due_date or i.due_date >= as_of or agreed is None:
+            if i.seq not in own or not (d.due_date or i.due_date) or agreed is None:
                 continue
             paid_av, paid_gst = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
             av, gst = i.amount - paid_av, i.gst - paid_gst
-            start = max(i.due_date, agreed)
+            start = d.due_date or max(i.due_date, agreed)  # the letter's printed due date
             days = max(0, (as_of - start).days)
             if av or gst:
                 days_shown.add(days)

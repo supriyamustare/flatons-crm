@@ -20,6 +20,7 @@ How it is worked out, stage by stage, for every stage past its due date:
 The rates are set in the project's cost sheet settings."""
 
 from datetime import date
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -183,15 +184,60 @@ async def block(
     before_seq: int | None,
     as_of: date,
     only: set[int] | None = None,
+    due_on: date | None = None,
 ) -> dict:
     """See _block. With `only`, the customer's interest receipts are applied oldest stage first across all
-    their stages, and this block gets only what is left on its own stages."""
+    their stages, and this block gets only what is left on its own stages. With `due_on` (the due date
+    printed on the demand letter), the demand's own slabs count their days from that date: "within 1 days,
+    i.e. by 15-12-2026", so 7 days late on 22-12-2026 (manager's working, 23 Dec 2026)."""
     if only is None:
         return await _block(db, case, ledger, before_seq, as_of, None)
-    full = await _block(db, case, ledger, None, as_of, None)
+    override = dict.fromkeys(only, due_on) if due_on else None
+    full = await _block(db, case, ledger, None, as_of, None, None, override)
     return await _block(
-        db, case, ledger, before_seq, as_of, only, for_stages(full, max(only), only)
+        db, case, ledger, before_seq, as_of, only, for_stages(full, max(only), only), override
     )
+
+
+async def for_demand(db, case: PostSalesCase, ledger: Ledger, d, as_of: date) -> dict:
+    """Interest on a demand: its own slabs only, counted from the due date printed on its letter once
+    it has been sent ("by 15-12-2026"); before that, from the slabs' due dates in the schedule."""
+    from app.services.demands import stages_of
+
+    own = set(stages_of(d))
+    due_on = d.due_date if d.issued_at is not None and d.due_date else None
+    return await block(db, case, ledger, max(own), as_of, own, due_on)
+
+
+async def for_case(db, case: PostSalesCase, ledger: Ledger, as_of: date) -> dict:
+    """A customer's interest: the total of their sent demands' own interest (each counted from its
+    letter's due date), so it matches the demand cards."""
+    from app.models.demand import Demand, DemandStatus
+
+    parts = [
+        await for_demand(db, case, ledger, d, as_of)
+        for d in await db.scalars(
+            select(Demand).where(Demand.case_id == case.id, Demand.status == DemandStatus.issued)
+        )
+    ]
+    receipts = await db.scalars(
+        select(Receipt).where(
+            Receipt.case_id == case.id,
+            Receipt.source == FundSource.interest,
+            Receipt.status == ReceiptStatus.confirmed,
+            Receipt.received_on <= as_of,
+        )
+    )
+    accrued = round(sum(b["accrued"] for b in parts), 2)
+    total = round(sum(b["total"] for b in parts), 2)
+    return {
+        "accrued": accrued,
+        "received": round(accrued - total, 2),
+        "received_gross": sum(r.amount for r in receipts),
+        "total": total,
+        "gst_on_interest": round(sum(b["gst_on_interest"] for b in parts), 2),
+        "payable": round(sum(b["payable"] for b in parts), 2),
+    }
 
 
 async def _block(
@@ -202,6 +248,7 @@ async def _block(
     as_of: date,
     only: set[int] | None = None,
     payable_own: float | None = None,
+    due_override: dict[int, date] | None = None,
 ) -> dict:
     """Interest on every stage that is past its due date on `as_of` (including ones since paid late), less
     waivers and Interest receipts. With `before_seq` (a demand's last stage), only stages up to it count:
@@ -245,17 +292,22 @@ async def _block(
             for i in ledger.schedule
         }
     for i in sorted(schedule, key=lambda x: x.seq):
+        fixed = (due_override or {}).get(i.seq)
+        if fixed is not None:  # a demanded slab: due on its letter's printed due date
+            i = SimpleNamespace(seq=i.seq, name=i.name, amount=i.amount, gst=i.gst, due_date=fixed)
         if only is not None and i.seq not in only:
             continue  # not a slab this demand asks for
         if before_seq is not None and i.seq > before_seq:
             continue  # after this demand's stages: not in its letter
-        if not i.due_date or not ledger_svc.is_due(i, as_of):
+        if not i.due_date or (fixed is None and not ledger_svc.is_due(i, as_of)):
             why[i.seq] = "Not demanded yet"
             continue
         if i.due_date >= as_of:
             why[i.seq] = f"Not past its due date yet (due {i.due_date:%d %b %Y})"
             continue
-        row = stage_interest(i, pays.get(i.seq, []), as_of, cons_pct, gst_pct, agreed_on)
+        # from the letter's due date as printed; otherwise not before the agreement registration
+        start = None if fixed is not None else agreed_on
+        row = stage_interest(i, pays.get(i.seq, []), as_of, cons_pct, gst_pct, start)
         if row is None:
             why[i.seq] = "Paid on time"
             continue

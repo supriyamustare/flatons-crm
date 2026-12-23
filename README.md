@@ -1251,3 +1251,14 @@ the customer's interest receipts applied oldest slab first across all their slab
 ways: the CRM's and straight from the formula (unpaid agreement value x 10.85% + unpaid GST x 18%, / 365 x days since
 the letter's due date, + 18% GST on that). MATCH / EXPLAINED (part paid during the delay, interest paid, waiver) /
 CHECK. Read-only.
+
+### Interest counts from the due date printed on the sent letter (22 Dec 2026)
+The letter says "within N days, i.e. by DD-MM-YYYY (calculated from the demand date)". A letter edited in Word goes
+out as it is, with the date it was made, so when sending, the CRM reads that printed date (demand_doc.printed_due)
+and makes it the demand's and its slabs' due date. Migration b7d2e4f6a8c1 does the same for demands already sent.
+
+### Days count from the due date printed on the demand letter (23 Dec 2026)
+Manager's working: "Please make the following payments within 1 days, i.e. by 15-12-2026" -- interest on a sent
+demand counts from that printed date to today (7 days on 22-12-2026), for the demand's own slabs, whatever their
+dates in the schedule or the agreement registration date (demand_interest.for_demand). Receipts' "Interest due" and
+Centralize's Interest column are the total of the customer's sent demands' own interest.

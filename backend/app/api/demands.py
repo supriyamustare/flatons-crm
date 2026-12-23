@@ -129,7 +129,7 @@ async def _case(db: DbSession, case_id: int) -> PostSalesCase:
 
 
 def _no_interest_note(b: dict, d: Demand) -> str | None:
-    """Why an issued demand shows no interest today, from the reasons for its stages."""
+    """Why an issued demand shows no interest today, from the reasons for its stages (`b`: its block)."""
     own = set(svc.stages_of(d))
     if demand_interest.for_stages(b, max(own), own) > 0:
         return None
@@ -211,13 +211,13 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> DemandsOut:
         else {}
     )
     unpaid_now = svc.unpaid_by_stage(ledger, receipts)
-    today_interest = (
-        await demand_interest.block(db, case, ledger, None, t)
-        if any(d.status == DemandStatus.issued for d in rows)
-        else None
-    )
     out = []
     for d in rows:
+        today_interest = (
+            await demand_interest.for_demand(db, case, ledger, d, t)
+            if d.status == DemandStatus.issued
+            else None
+        )
         stage_out = sum(unpaid_now.get(s, 0) for s in svc.stages_of(d))
         if d.status != DemandStatus.issued:
             pay = "—"
@@ -574,6 +574,19 @@ async def do_issue(
                 f"The demand letter's PDF isn't ready ({letter.pdf_error or 'not made yet'}). "
                 "Open the letter, click Make PDF, then send again.",
             )
+        # The customer is told the due date printed in this letter (a letter edited in Word goes out as it
+        # is, with the date it was made); interest counts from that date (manager's working).
+        printed = (
+            demand_doc.svc.printed_due(demand_doc.svc.path_of(letter.file_path))
+            if letter is not None
+            else None
+        )
+        if printed is not None and printed != d.due_date:
+            d.due_date = printed
+            for item in ledger.schedule:
+                if item.seq in svc.stages_of(d):
+                    item.due_date = printed
+            await db.flush()
         attachment = svc.demand_attachment(
             svc.code(d),
             demand_doc.svc.path_of(letter.pdf_path) if letter is not None else None,
@@ -585,9 +598,7 @@ async def do_issue(
         datetime.now(UTC),
         method,
     )
-    interest = await demand_interest.block(
-        db, case, ledger, d.stage_seq, issued_on, set(svc.stages_of(d))
-    )
+    interest = await demand_interest.for_demand(db, case, ledger, d, issued_on)
     d.interest_due = demand_interest.rupees(interest["payable"])
     if d.letter:
         d.letter = {**d.letter, "due_date": d.due_date.isoformat(), "interest": interest}
@@ -698,7 +709,7 @@ async def letter(case_id: int, did: int, request: Request, user: Viewer, db: DbS
     await db.commit()
     today_block = None
     if d.status == DemandStatus.issued:
-        b = await demand_interest.block(db, case, await _ledger(db, case_id), None, today())
+        b = await demand_interest.for_demand(db, case, await _ledger(db, case_id), d, today())
         own = set(svc.stages_of(d))
         top = max(own)
         rows = [r for r in b["rows"] if r["seq"] in own]
