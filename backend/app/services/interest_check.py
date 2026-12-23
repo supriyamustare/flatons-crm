@@ -3,8 +3,8 @@
     poetry run python -m app.services.interest_check DMD-00058
     poetry run python -m app.services.interest_check --all      (every sent demand, checked)
 
---all works out each sent demand's interest a second way, straight from the formula: for each of its
-slabs, (agreement value unpaid x 10.85% + GST unpaid x 18%) / 365 x days since the letter's due date,
+--all works out each sent demand's interest a second way, straight from the formula: for everything
+unpaid on its letter (its slabs and earlier dues), (agreement value unpaid x 10.85% + GST unpaid x 18%) / 365 x days since the letter's due date,
 plus 18% GST on that. Where a customer paid part of a slab during the delay, the CRM counts each
 day on what was unpaid that day, so the two differ and the reason is shown.
 
@@ -77,8 +77,7 @@ async def explain(db, did: int, as_of: date) -> list[str]:
         "",
         f"  interest accrued (AV + GST): Rs {b['accrued']:,.2f}   GST on it: Rs {b['gst_on_accrued']:,.2f}"
         f"   interest received: Rs {b['received_gross']:,.2f}",
-        f"  total dues towards interest now (stages up to this demand): "
-        f"Rs {demand_interest.for_stages(b, top, set(stages)):,.2f}",
+        f"  total dues towards interest now (stages up to this demand): Rs {b['payable']:,.2f}",
         "  (* = stages this demand covers)",
     ]
     return out
@@ -98,9 +97,11 @@ async def audit(db, as_of: date) -> list[dict]:
         ledger = await db.scalar(select(Ledger).where(Ledger.case_id == d.case_id))
         if case is None or ledger is None:
             continue
-        own = set(svc.stages_of(d))
         b = await demand_interest.for_demand(db, case, ledger, d, as_of)
-        crm = demand_interest.for_stages(b, max(own), own)
+        crm = b["payable"]
+        on_letter = demand_interest.letter_stages(
+            ledger, d, as_of
+        )  # its slabs + earlier unpaid dues
         receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
         pays = demand_interest.stage_payments(receipts, as_of)
         agreed = date.fromisoformat(b["agreement_on"]) if b["agreement_on"] else None
@@ -109,7 +110,7 @@ async def audit(db, as_of: date) -> list[dict]:
         reasons = set()
         days_shown = set()
         for i in ledger.schedule:
-            if i.seq not in own or not (d.due_date or i.due_date) or agreed is None:
+            if i.seq not in on_letter or not (d.due_date or i.due_date) or agreed is None:
                 continue
             paid_av, paid_gst = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
             av, gst = i.amount - paid_av, i.gst - paid_gst

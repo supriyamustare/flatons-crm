@@ -1,9 +1,9 @@
 """Update the demand letters of every customer with the interest on delayed payment till today.
 
-Every sent demand with interest due on its own slabs is updated (a demand charges interest only
-on the slabs it demands). Each update is a new version of that letter (source "interest"); the
-version the customer first received stays. Optionally each updated letter is emailed (event
-demand_interest_update).
+Every sent demand whose letter shows interest: on everything unpaid on it (its slabs and earlier
+dues), counted from the date printed on it. Each update is a new version of that letter (source
+"interest"); the version the customer first received stays. Optionally each updated letter is
+emailed (event demand_interest_update).
 
 On the server, to update them all (add --email to also email each customer):
 
@@ -24,16 +24,15 @@ from app.services import demands as dsvc
 
 
 async def candidates(db, as_of: date) -> list[dict]:
-    """Every sent demand with interest due today on its own slabs."""
+    """Every sent demand whose letter shows interest today (on all unpaid on it, from its date)."""
     out = []
     for d in await db.scalars(select(Demand).where(Demand.status == DemandStatus.issued)):
         case = await db.get(PostSalesCase, d.case_id)
         ledger = await db.scalar(select(Ledger).where(Ledger.case_id == d.case_id))
         if case is None or ledger is None:
             continue
-        own = set(dsvc.stages_of(d))
         b = await demand_interest.for_demand(db, case, ledger, d, as_of)
-        interest = demand_interest.rupees(demand_interest.for_stages(b, max(own), own))
+        interest = demand_interest.rupees(b["payable"])
         if interest <= 0:
             continue
         bk = case.booking

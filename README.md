@@ -1262,3 +1262,10 @@ Manager's working: "Please make the following payments within 1 days, i.e. by 15
 demand counts from that printed date to today (7 days on 22-12-2026), for the demand's own slabs, whatever their
 dates in the schedule or the agreement registration date (demand_interest.for_demand). Receipts' "Interest due" and
 Centralize's Interest column are the total of the customer's sent demands' own interest.
+
+### A letter's interest covers everything unpaid on it (23 Dec 2026)
+Manager's working (Priya Singh, DMD-00047, by 15-12-2026, 7 days): interest on DMD-00047's Rs 4,00,000 and the
+Rs 2,65,346 still unpaid from DMD-00046 that its letter carries (GST 4,000 + 2,654): Rs 1,384 + Rs 23. A sent demand's
+interest = everything unpaid on its letter (its slabs and earlier dues), from the date printed on it
+(demand_interest.for_demand / letter_stages). A customer's total (Centralize, Receipts) counts each unpaid slab once,
+from the first letter that asked for it (for_case). Centralize › Interest letters updates every letter with interest.
