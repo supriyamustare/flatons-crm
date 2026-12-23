@@ -15,7 +15,7 @@ from app.models.comms import CommMessage, CommTemplate
 from app.models.demand import Demand, DemandStatus
 from app.models.demand_doc import DemandDoc
 from app.models.ledger import Ledger
-from app.services import comms, demand_interest
+from app.services import comms
 from app.services import demand_doc as svc
 from tests import test_ledger
 from tests.test_demands import BANK, LEGAL, approved_ledger, project_id, register_agreement, report
@@ -454,9 +454,10 @@ async def test_interest_counts_from_the_due_date_printed_on_the_sent_letter(logi
     assert next(i for i in ledger.schedule if i.seq == d.stage_seq).due_date == printed
     fin, _ = await login_as(Role.finance)
     row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
-    stage = next(i for i in ledger.schedule if i.seq == d.stage_seq)
-    want = demand_interest.simple(stage.amount, 10.85, 7) + demand_interest.simple(stage.gst, 18, 7)
-    assert row["interest_today"] == demand_interest.rupees(round(want, 2) * 1.18)  # 7 days
+    from tests.test_interest_rework import expected, letter_unpaid
+
+    want = expected(*await letter_unpaid(db, case, did), 7)  # everything unpaid on it, 7 days
+    assert abs(row["interest_today"] - want) <= 1
 
 
 async def test_the_repair_reads_the_due_date_from_each_sent_letter(login_as, db, case):

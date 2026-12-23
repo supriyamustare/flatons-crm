@@ -185,6 +185,7 @@ async def block(
     as_of: date,
     only: set[int] | None = None,
     due_on: date | None = None,
+    due_map: dict[int, date] | None = None,
 ) -> dict:
     """See _block. With `only`, the customer's interest receipts are applied oldest stage first across all
     their stages, and this block gets only what is left on its own stages. With `due_on` (the due date
@@ -192,34 +193,62 @@ async def block(
     i.e. by 15-12-2026", so 7 days late on 22-12-2026 (manager's working, 23 Dec 2026)."""
     if only is None:
         return await _block(db, case, ledger, before_seq, as_of, None)
-    override = dict.fromkeys(only, due_on) if due_on else None
+    override = due_map or (dict.fromkeys(only, due_on) if due_on else None)
     full = await _block(db, case, ledger, None, as_of, None, None, override)
     return await _block(
         db, case, ledger, before_seq, as_of, only, for_stages(full, max(only), only), override
     )
 
 
-async def for_demand(db, case: PostSalesCase, ledger: Ledger, d, as_of: date) -> dict:
-    """Interest on a demand: its own slabs only, counted from the due date printed on its letter once
-    it has been sent ("by 15-12-2026"); before that, from the slabs' due dates in the schedule."""
+def letter_stages(ledger: Ledger, d, as_of: date) -> set[int]:
+    """The stages on a demand's letter: its own slabs and every earlier stage that is due (the
+    letter's (A) and (B) carry what is still unpaid on them)."""
     from app.services.demands import stages_of
 
     own = set(stages_of(d))
-    due_on = d.due_date if d.issued_at is not None and d.due_date else None
-    return await block(db, case, ledger, max(own), as_of, own, due_on)
+    top = max(own)
+    return {
+        i.seq
+        for i in ledger.schedule
+        if i.seq in own or (i.seq <= top and i.due_date and ledger_svc.is_due(i, as_of))
+    }
+
+
+async def for_demand(db, case: PostSalesCase, ledger: Ledger, d, as_of: date) -> dict:
+    """Interest on a demand. Once sent: on everything still unpaid on its letter (its own slabs and
+    earlier dues), counted from the date printed on it ("by 15-12-2026") to today -- the manager's
+    working (DMD-00047: DMD-00046's Rs 2,65,346 + its own Rs 4,00,000, 7 days -> Rs 1,384). Payments
+    before that date just reduce what is unpaid. Not yet sent: its own slabs, from their due dates."""
+    from app.services.demands import stages_of
+
+    own = set(stages_of(d))
+    if d.issued_at is not None and d.due_date:
+        on_letter = letter_stages(ledger, d, as_of)
+        return await block(db, case, ledger, max(own), as_of, on_letter, d.due_date)
+    return await block(db, case, ledger, max(own), as_of, own)
+
+
+def payable(b: dict) -> float:
+    """Total dues towards interest (incl. GST on it) in a demand's block, after interest paid."""
+    return b["payable"]
 
 
 async def for_case(db, case: PostSalesCase, ledger: Ledger, as_of: date) -> dict:
-    """A customer's interest: the total of their sent demands' own interest (each counted from its
-    letter's due date), so it matches the demand cards."""
+    """A customer's interest: every unpaid amount on their sent letters counted once, from the date of
+    the first letter that asked for it (adding up the letters would count an earlier due shown on a
+    later letter twice)."""
     from app.models.demand import Demand, DemandStatus
 
-    parts = [
-        await for_demand(db, case, ledger, d, as_of)
-        for d in await db.scalars(
-            select(Demand).where(Demand.case_id == case.id, Demand.status == DemandStatus.issued)
-        )
-    ]
+    first: dict[int, date] = {}
+    for d in await db.scalars(
+        select(Demand).where(Demand.case_id == case.id, Demand.status == DemandStatus.issued)
+    ):
+        if d.issued_at is None or not d.due_date:
+            continue
+        for seq in letter_stages(ledger, d, as_of):
+            if seq not in first or d.due_date < first[seq]:
+                first[seq] = d.due_date
+    parts = [await block(db, case, ledger, None, as_of, set(first), None, first)] if first else []
     receipts = await db.scalars(
         select(Receipt).where(
             Receipt.case_id == case.id,

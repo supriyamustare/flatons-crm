@@ -54,6 +54,29 @@ async def make_late(db, case_id, demand_id, days):
     return next(i for i in ledger.schedule if i.seq == d.stage_seq)
 
 
+async def letter_unpaid(db, case_id, demand_id):
+    """(agreement value, GST) still unpaid on a demand's letter: its slabs and earlier dues."""
+    from app.models.payment import Receipt
+
+    db.expire_all()
+    d = await db.get(Demand, demand_id)
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case_id))
+    receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case_id)))
+    pays = demand_interest.stage_payments(receipts)
+    av = gst = 0
+    for i in ledger.schedule:
+        if i.seq in demand_interest.letter_stages(ledger, d, TODAY):
+            pa, pg = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
+            av, gst = av + i.amount - pa, gst + i.gst - pg
+    return av, gst
+
+
+def expected(av, gst, days):
+    """Total dues towards interest, straight from the formula."""
+    i = round(demand_interest.simple(av, 10.85, days) + demand_interest.simple(gst, 18, days), 2)
+    return round(i * 1.18, 2)
+
+
 async def test_interest_is_on_the_whole_stage_even_with_a_home_loan(login_as, db, case):
     await approved_ledger(login_as, case)
     ledger, plinth = await overdue_plinth(db, case)
@@ -266,8 +289,7 @@ async def test_interest_matches_the_hand_calculation_for_a_demand_past_its_due_d
     )  # not yet due on the letter's own date: no interest on the day it's sent
     # five days past the letter's due date, nothing paid
     stage = await make_late(db, case, d["id"], 5)
-    hand = round(stage.amount * 0.1085 / 365 * 5, 2) + round(stage.gst * 0.18 / 365 * 5, 2)
-    hand = round(hand * 1.18, 2)  # + GST on interest: 18% of the interest
+    hand = expected(*await letter_unpaid(db, case, d["id"]), 5)  # all unpaid on the letter
     row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == d["id"])
     assert abs(row["interest_today"] - hand) <= 1, (row["interest_today"], hand)
     letter = (await fin.get(f"{url}/{d['id']}/letter")).json()
@@ -373,8 +395,8 @@ async def test_a_corrected_letter_counts_from_its_own_due_date(login_as, db, cas
     # 5 days after the corrected letter's due date: 5 days of interest, not counted from the old date
     stage = await make_late(db, case, new["id"], 5)
     late = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
-    want = demand_interest.simple(stage.amount, 10.85, 5) + demand_interest.simple(stage.gst, 18, 5)
-    assert late["interest_today"] == demand_interest.rupees(round(want, 2) * 1.18)
+    want = expected(*await letter_unpaid(db, case, new["id"]), 5)
+    assert abs(late["interest_today"] - want) <= 1
 
 
 async def test_centralize_shows_each_customers_interest_and_why_a_demand_has_none(
@@ -564,8 +586,8 @@ async def test_the_all_demands_check(login_as, db, case):
 
     fin, chk, d = await issued_demand(login_as, db, case)
     did, seq = d.id, d.stage_seq
-    stage = await make_late(db, case, did, 5)
-    amount, gst = stage.amount, stage.gst
+    await make_late(db, case, did, 5)
+    amount, gst = await letter_unpaid(db, case, did)  # its slab and earlier unpaid dues
     rows = await interest_check.audit(db, mis.today())
     r = next(x for x in rows if x["demand"].startswith(f"DMD-{did:05d}"))
     want = round(
@@ -607,12 +629,106 @@ async def test_dmd_00047_counts_from_the_due_date_printed_on_the_letter(login_as
     row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
     av = round(demand_interest.simple(amount, 10.85, 7), 2)
     g = round(demand_interest.simple(gst, 18, 7), 2)
-    assert row["interest_today"] == demand_interest.rupees(round(av + g, 2) * 1.18)
+    assert abs(row["interest_today"] - expected(*await letter_unpaid(db, case, did), 7)) <= 1
     letter = (await fin.get(f"{url}/{did}/letter")).json()["interest_today"]
     r = next(x for x in letter["rows"] if x["seq"] == seq)
     assert (r["days"], r["own_interest"], r["gst_interest"]) == (7, av, g)
+    assert {x["days"] for x in letter["rows"]} == {7}  # every unpaid amount on it, from its date
     # Receipts' "interest due" and Centralize add up the demands' own figures
     rec = (await fin.get(f"/api/post-sales/cases/{case}/receipts")).json()["interest"]
     assert demand_interest.rupees(rec["payable"]) == row["interest_today"]
     c = next(x for x in (await fin.get("/api/collections")).json()["rows"] if x["case_id"] == case)
     assert c["interest"] == row["interest_today"]
+
+
+async def test_dmd_00047_charges_interest_on_everything_unpaid_on_its_letter(login_as, db, case):
+    """Manager's working (Priya Singh, 22 Dec 2026): DMD-00047's letter (by 15-12-2026) carries its own
+    Rs 4,00,000 and DMD-00046's unpaid Rs 2,65,346 (GST 4,000 + 2,654). 7 days late:
+    6,65,346 x 10.85% / 365 x 7 = 1,384 and 6,654 x 18% / 365 x 7 = 23."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)
+    nxt = next(i for i in sorted(ledger.schedule, key=lambda x: x.seq) if i.seq > plinth.seq)
+    plinth.amount, plinth.gst = 265_346, 2_654  # DMD-00046's slab, still unpaid
+    nxt.amount, nxt.gst = 400_000, 4_000  # DMD-00047's slab
+    for i in (plinth, nxt):
+        i.demanded_on, i.due_date = TODAY - timedelta(days=8), TODAY - timedelta(days=7)
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    dmd_47 = SimpleNamespace(
+        issued_at=datetime.now(UTC),
+        due_date=TODAY - timedelta(days=7),
+        stage_seq=nxt.seq,
+        covers=None,
+    )
+    b = await demand_interest.for_demand(db, c, ledger, dmd_47, TODAY)
+    rows = {r["seq"]: r for r in b["rows"]}
+    av = rows[plinth.seq]["own_interest"] + rows[nxt.seq]["own_interest"]
+    gst = rows[plinth.seq]["gst_interest"] + rows[nxt.seq]["gst_interest"]
+    assert round(av) == 1_384 and round(gst) == 23
+    assert {r["days"] for r in rows.values()} == {7}
+    # a slab paid before the letter's date carries nothing (DMD-00062: earlier slabs paid on 14 Dec)
+    plinth.amount, plinth.gst = 0, 0
+    await db.commit()
+    b = await demand_interest.for_demand(db, c, ledger, dmd_47, TODAY)
+    assert plinth.seq not in {r["seq"] for r in b["rows"]}
+
+
+async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case):
+    """Two sent letters: Plinth's (10 days late) and the 1st Slab's (3 days late), which also shows
+    Plinth as unpaid. Each letter charges what's unpaid on it from its own date; the customer's total
+    (Centralize, Receipts) counts Plinth once, from its first letter, and the 1st Slab from its own."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)
+    slab = next(i for i in sorted(ledger.schedule, key=lambda x: x.seq) if i.seq > plinth.seq)
+    plinth.demanded_on, plinth.due_date = TODAY - timedelta(days=12), TODAY - timedelta(days=10)
+    slab.demanded_on, slab.due_date = TODAY - timedelta(days=5), TODAY - timedelta(days=3)
+    for seq, due in ((plinth.seq, plinth.due_date), (slab.seq, slab.due_date)):
+        db.add(
+            Demand(
+                case_id=case,
+                stage_seq=seq,
+                stage_name=f"stage {seq}",
+                stage_amount=1,
+                previous_dues=0,
+                total_due=1,
+                demanded_on=due - timedelta(days=1),
+                due_date=due,
+                status=DemandStatus.issued,
+                issued_at=datetime.now(UTC),
+            )
+        )
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    now = datetime.now(UTC)
+    first = SimpleNamespace(
+        issued_at=now, due_date=plinth.due_date, stage_seq=plinth.seq, covers=None
+    )
+    later_letter = SimpleNamespace(
+        issued_at=now, due_date=slab.due_date, stage_seq=slab.seq, covers=None
+    )
+    on_first = demand_interest.letter_stages(ledger, first, TODAY)
+    on_later = demand_interest.letter_stages(ledger, later_letter, TODAY)
+    assert plinth.seq in on_first and plinth.seq in on_later  # Plinth is on both letters
+    # each unpaid stage once, from the first letter that shows it
+    want = 0.0
+    for seq in on_first | on_later:
+        due = plinth.due_date if seq in on_first else slab.due_date
+        one = await demand_interest.block(db, c, ledger, None, TODAY, {seq}, None, {seq: due})
+        want += one["payable"]
+    total = await demand_interest.for_case(db, c, ledger, TODAY)
+    assert abs(total["payable"] - want) <= 0.05
+    letters = (await demand_interest.for_demand(db, c, ledger, first, TODAY))["payable"] + (
+        await demand_interest.for_demand(db, c, ledger, later_letter, TODAY)
+    )["payable"]
+    assert total["payable"] < letters  # adding up the letters would count Plinth twice
+    b = await demand_interest.for_demand(db, c, ledger, later_letter, TODAY)
+    assert {r["seq"]: r["days"] for r in b["rows"] if r["seq"] in (plinth.seq, slab.seq)} == {
+        plinth.seq: 3,
+        slab.seq: 3,
+    }  # the 1st Slab letter: everything unpaid on it, from its own date
