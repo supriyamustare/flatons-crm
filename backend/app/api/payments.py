@@ -317,7 +317,7 @@ async def summary(db: DbSession, case: PostSalesCase, user: User) -> ReceiptsOut
     )
     from app.services import demand_interest
 
-    b = await demand_interest.block(db, case, ledger, None, t)
+    b = await demand_interest.for_case(db, case, ledger, t)
     return ReceiptsOut(
         ledger_exists=True,
         receipts=out,

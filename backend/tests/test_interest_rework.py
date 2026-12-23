@@ -13,6 +13,7 @@ from app.models.demand import Demand, DemandStatus
 from app.models.ledger import Ledger
 from app.models.postsales import CustomerProfile
 from app.services import demand_interest, mis
+from app.services import demands as demands_svc
 from tests import test_ledger
 from tests.test_demand_interest import overdue_plinth
 from tests.test_demands import approved_ledger
@@ -38,6 +39,19 @@ async def pay(fin, chk, case_id, amount, ref, stage=None, days_ago=0, source="ow
     c = await chk.post(f"{URL.format(case_id)}/{rid}/confirm")
     assert c.status_code == 200, c.text
     return rid
+
+
+async def make_late(db, case_id, demand_id, days):
+    """A sent demand `days` past the due date printed on its letter (its slabs too)."""
+    db.expire_all()
+    d = await db.get(Demand, demand_id)
+    d.due_date = TODAY - timedelta(days=days)
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case_id))
+    for i in ledger.schedule:
+        if i.seq in demands_svc.stages_of(d):
+            i.due_date = d.due_date
+    await db.commit()
+    return next(i for i in ledger.schedule if i.seq == d.stage_seq)
 
 
 async def test_interest_is_on_the_whole_stage_even_with_a_home_loan(login_as, db, case):
@@ -251,11 +265,7 @@ async def test_interest_matches_the_hand_calculation_for_a_demand_past_its_due_d
         issued["interest_due"] == 0
     )  # not yet due on the letter's own date: no interest on the day it's sent
     # five days past the letter's due date, nothing paid
-    db.expire_all()
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    stage = next(i for i in ledger.schedule if i.seq == seq)
-    stage.due_date = TODAY - timedelta(days=5)
-    await db.commit()
+    stage = await make_late(db, case, d["id"], 5)
     hand = round(stage.amount * 0.1085 / 365 * 5, 2) + round(stage.gst * 0.18 / 365 * 5, 2)
     hand = round(hand * 1.18, 2)  # + GST on interest: 18% of the interest
     row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == d["id"])
@@ -341,11 +351,8 @@ async def test_a_corrected_letter_counts_from_its_own_due_date(login_as, db, cas
     fin, chk, d = await issued_demand(login_as, db, case)
     did, seq = d.id, d.stage_seq
     await customer_email(db, case)
-    db.expire_all()
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    stage = next(i for i in ledger.schedule if i.seq == seq)
-    stage.due_date = original_due = mis.today() - timedelta(days=5)
-    await db.commit()
+    stage = await make_late(db, case, did, 5)
+    original_due = stage.due_date
     url = f"/api/post-sales/cases/{case}/demands"
     before = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
     assert before["interest_today"] > 0
@@ -364,9 +371,7 @@ async def test_a_corrected_letter_counts_from_its_own_due_date(login_as, db, cas
     after = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
     assert after["interest_due"] == 0 and after["interest_today"] == 0  # not yet due
     # 5 days after the corrected letter's due date: 5 days of interest, not counted from the old date
-    stage = next(i for i in ledger.schedule if i.seq == seq)
-    stage.due_date = mis.today() - timedelta(days=5)
-    await db.commit()
+    stage = await make_late(db, case, new["id"], 5)
     late = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
     want = demand_interest.simple(stage.amount, 10.85, 5) + demand_interest.simple(stage.gst, 18, 5)
     assert late["interest_today"] == demand_interest.rupees(round(want, 2) * 1.18)
@@ -376,16 +381,13 @@ async def test_centralize_shows_each_customers_interest_and_why_a_demand_has_non
     login_as, db, case
 ):
     fin, chk, d = await issued_demand(login_as, db, case)
-    did, seq = d.id, d.stage_seq
+    did = d.id
     url = f"/api/post-sales/cases/{case}/demands"
     fresh = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
     assert fresh["interest_today"] == 0 and fresh["interest_note"].startswith(
         "Not past its due date yet"
     )
-    db.expire_all()
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    next(i for i in ledger.schedule if i.seq == seq).due_date = mis.today() - timedelta(days=5)
-    await db.commit()
+    await make_late(db, case, did, 5)
     late = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
     assert late["interest_today"] > 0 and late["interest_note"] is None
     c = (await fin.get("/api/collections")).json()
@@ -436,15 +438,12 @@ async def test_the_interest_check_command_explains_a_demand(login_as, db, case):
     from app.services import interest_check
 
     fin, chk, d = await issued_demand(login_as, db, case)
-    did, seq = d.id, d.stage_seq
+    did = d.id
     lines = await interest_check.explain(db, did, mis.today())
     text = "\n".join(lines)
     assert f"DMD-{did:05d}" in lines[0] and "agreement registered on: 20" in text
     assert "no interest: Not past its due date yet" in text  # sent today, due in 15 days
-    db.expire_all()
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    next(i for i in ledger.schedule if i.seq == seq).due_date = mis.today() - timedelta(days=5)
-    await db.commit()
+    await make_late(db, case, did, 5)
     text = "\n".join(await interest_check.explain(db, did, mis.today()))
     assert "total dues towards interest now" in text and "Rs 0.00" not in text.split("now")[-1]
     assert interest_check.demand_id("DMD-00058") == 58
@@ -565,12 +564,8 @@ async def test_the_all_demands_check(login_as, db, case):
 
     fin, chk, d = await issued_demand(login_as, db, case)
     did, seq = d.id, d.stage_seq
-    db.expire_all()
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    stage = next(i for i in ledger.schedule if i.seq == seq)
-    stage.due_date = mis.today() - timedelta(days=5)
+    stage = await make_late(db, case, did, 5)
     amount, gst = stage.amount, stage.gst
-    await db.commit()
     rows = await interest_check.audit(db, mis.today())
     r = next(x for x in rows if x["demand"].startswith(f"DMD-{did:05d}"))
     want = round(
@@ -592,3 +587,32 @@ async def test_the_all_demands_check(login_as, db, case):
     assert "paid in part during the delay" in r["why"]
     text = "\n".join(interest_check.audit_lines([r], mis.today()))
     assert f"DMD-{did:05d}" in text and "0 to check" in text
+
+
+async def test_dmd_00047_counts_from_the_due_date_printed_on_the_letter(login_as, db, case):
+    """Manager's working (23 Dec 2026): "Please make the following payments within 1 days, i.e. by
+    15-12-2026" -- days count from that printed date to today: 7 days on 22-12-2026, even if the slab's
+    date in the schedule (or the agreement registration) is later."""
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    db.expire_all()
+    d = await db.get(Demand, did)
+    d.due_date = mis.today() - timedelta(days=7)  # printed on the letter
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    stage = next(i for i in ledger.schedule if i.seq == seq)
+    stage.due_date = mis.today() - timedelta(days=4)  # a later date in the schedule
+    amount, gst = stage.amount, stage.gst
+    await db.commit()
+    url = f"/api/post-sales/cases/{case}/demands"
+    row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
+    av = round(demand_interest.simple(amount, 10.85, 7), 2)
+    g = round(demand_interest.simple(gst, 18, 7), 2)
+    assert row["interest_today"] == demand_interest.rupees(round(av + g, 2) * 1.18)
+    letter = (await fin.get(f"{url}/{did}/letter")).json()["interest_today"]
+    r = next(x for x in letter["rows"] if x["seq"] == seq)
+    assert (r["days"], r["own_interest"], r["gst_interest"]) == (7, av, g)
+    # Receipts' "interest due" and Centralize add up the demands' own figures
+    rec = (await fin.get(f"/api/post-sales/cases/{case}/receipts")).json()["interest"]
+    assert demand_interest.rupees(rec["payable"]) == row["interest_today"]
+    c = next(x for x in (await fin.get("/api/collections")).json()["rows"] if x["case_id"] == case)
+    assert c["interest"] == row["interest_today"]

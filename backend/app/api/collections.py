@@ -82,7 +82,7 @@ async def rows(db, project_id: int | None, q: str | None) -> tuple[list[str], li
         if r["has_ledger"]:
             ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case.id))
             if ledger is not None:
-                b = await demand_interest.block(db, case, ledger, None, mis.today())
+                b = await demand_interest.for_case(db, case, ledger, mis.today())
                 interest = demand_interest.rupees(b["payable"])
         demanded = sum(v["demanded"] for v in stages.values())
         paid = r.get("received", 0) if r["has_ledger"] else 0

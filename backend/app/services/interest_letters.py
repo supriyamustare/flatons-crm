@@ -32,7 +32,7 @@ async def candidates(db, as_of: date) -> list[dict]:
         if case is None or ledger is None:
             continue
         own = set(dsvc.stages_of(d))
-        b = await demand_interest.block(db, case, ledger, d.stage_seq, as_of, own)
+        b = await demand_interest.for_demand(db, case, ledger, d, as_of)
         interest = demand_interest.rupees(demand_interest.for_stages(b, max(own), own))
         if interest <= 0:
             continue

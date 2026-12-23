@@ -191,7 +191,7 @@ async def refresh_figures(
 ) -> None:
     """Recompute what a not-yet-issued demand asks for: its stages still unpaid, earlier dues, and interest."""
     stage, earlier = amounts(ledger, await receipts_for(db, case.id), stages_of(d), today)
-    interest = await demand_interest.block(db, case, ledger, d.stage_seq, today, set(stages_of(d)))
+    interest = await demand_interest.for_demand(db, case, ledger, d, today)
     d.stage_amount, d.previous_dues, d.total_due = stage, earlier, stage + earlier
     d.interest_due = demand_interest.rupees(interest["payable"])
 
@@ -425,9 +425,7 @@ async def letter(db: AsyncSession, demand: Demand, case: PostSalesCase, ledger: 
             "branch": bank.branch if bank else None,
         },
         "notes": notes,
-        "interest": await demand_interest.block(
-            db, case, ledger, demand.stage_seq, ist_today(), set(stages_of(demand))
-        ),
+        "interest": await demand_interest.for_demand(db, case, ledger, demand, ist_today()),
     }
 
 
