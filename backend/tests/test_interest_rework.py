@@ -613,8 +613,9 @@ async def test_the_all_demands_check(login_as, db, case):
         for x in await interest_check.audit(db, mis.today())
         if x["demand"].startswith(f"DMD-{did:05d}")
     )
-    assert r["result"] in ("MATCH", "EXPLAINED") and r["crm"] > r["formula"]
-    assert "paid in part during the delay" in r["why"]
+    # the rest counts from the day after the payment: the CRM and the straight formula agree
+    assert r["result"] in ("MATCH", "EXPLAINED") and abs(r["crm"] - r["formula"]) < 1
+    assert "the rest counts from the day after the payment" in r["why"]
     text = "\n".join(interest_check.audit_lines([r], mis.today()))
     assert f"DMD-{did:05d}" in text and "0 to check" in text
 
@@ -785,3 +786,39 @@ async def test_interest_counts_from_the_demand_date_once_the_due_date_has_passed
         demand_interest.demand_date(dmd),
     )
     assert on_time is None or (on_time["own_interest"], on_time["gst_interest"]) == (0, 0)
+
+
+def test_after_a_part_payment_interest_on_the_rest_starts_the_next_day():
+    """Manager's working (24 Dec 2026): if a demand is part paid, interest on what is left starts the
+    day after the payment. DMD-00057: dated 16-12, part paid 16-12, Rs 48,000 left; on 22-12 that is
+    5 days (from 17-12): 48,000 x 10.85% / 365 x 5 = Rs 71.34."""
+    from types import SimpleNamespace
+
+    sim = demand_interest.simple
+    demand_on, due = TODAY - timedelta(days=6), TODAY - timedelta(days=5)
+    item = SimpleNamespace(seq=7, name="4th Slab", amount=2_10_000, gst=0, due_date=due)
+    paid_on_demand_date = demand_interest.stage_interest(
+        item, [(demand_on, None, 1_62_000, False)], TODAY, 10.85, 18, None, demand_on
+    )
+    assert paid_on_demand_date["days"] == 5 and paid_on_demand_date["own_unpaid"] == 48_000
+    assert paid_on_demand_date["own_interest"] == round(sim(48_000, 10.85, 5), 2) == 71.34
+
+    # part paid after the due date: only what is left, from the day after that payment
+    paid_on = TODAY - timedelta(days=3)
+    late = demand_interest.stage_interest(
+        item, [(paid_on, None, 1_05_000, False)], TODAY, 10.85, 18, None, demand_on
+    )
+    assert late["days"] == 2 and late["interest_from"] == (paid_on + timedelta(days=1)).isoformat()
+    assert late["own_interest"] == round(sim(1_05_000, 10.85, 2), 2)
+
+    # a payment before the demand date only reduces what is unpaid: days still from the demand date
+    early = demand_interest.stage_interest(
+        item,
+        [(demand_on - timedelta(days=2), None, 1_05_000, False)],
+        TODAY,
+        10.85,
+        18,
+        None,
+        demand_on,
+    )
+    assert early["days"] == 6 and early["own_unpaid"] == 1_05_000

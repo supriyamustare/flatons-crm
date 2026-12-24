@@ -101,6 +101,55 @@ def paid_split(amount: int, gst: int, pays: list[tuple[date, int, int, bool]]) -
     return amount - cu, gst - gu
 
 
+def _from_demand_date(item, pays, as_of: date, cons_pct: float, gst_pct: float, demand_on: date):
+    """A sent demand's slab (manager's working, 24 Dec 2026): what is still unpaid today, counted from
+    the demand date -- or, if it was part paid on or after the demand date, from the day after the
+    last such payment -- to today. Shown only once the due date has passed (the caller checks that).
+    DMD-00047: dated 15-12, unpaid, 22-12 -> 7 days. DMD-00057: part paid 16-12 -> from 17-12,
+    22-12 -> 5 days."""
+    from datetime import timedelta
+
+    cu, gu = item.amount, item.gst
+    last_paid = None
+    for when, _, amt, is_gst in pays:
+        if when > as_of:
+            break
+        c, g = apply(item.amount, item.gst, cu, gu, amt, is_gst)
+        cu, gu = cu - c, gu - g
+        if when >= demand_on:
+            last_paid = when
+    if cu <= 0 and gu <= 0:
+        return None  # paid in full
+    since = max(demand_on, last_paid + timedelta(days=1)) if last_paid else demand_on
+    days = (as_of - since).days
+    if days <= 0:
+        return None
+    ci, gi = simple(cu, cons_pct, days), simple(gu, gst_pct, days)
+    return {
+        "stage": item.name,
+        "seq": item.seq,
+        "due_date": item.due_date.isoformat(),
+        "interest_from": since.isoformat(),
+        "days": days,
+        "own_unpaid": cu,
+        "gst_unpaid": gu,
+        "own_interest": round(ci, 2),
+        "gst_interest": round(gi, 2),
+        "paid_late": False,
+        "segments": [
+            {
+                "from": since.isoformat(),
+                "to": as_of.isoformat(),
+                "days": days,
+                "cons_unpaid": cu,
+                "gst_unpaid": gu,
+                "cons_interest": round(ci, 2),
+                "gst_interest": round(gi, 2),
+            }
+        ],
+    }
+
+
 def stage_interest(
     item,
     pays,
@@ -112,20 +161,18 @@ def stage_interest(
 ) -> dict | None:
     """Day-by-day interest on one stage from its due date (or `start`, the agreement date, if later) to
     `as_of` (or until it was fully paid). Payments before the start just reduce what is unpaid.
-    With `count_from` (the demand date): once the due date has passed, the days count from the demand
-    date; what was paid by the due date carries none (manager's working, 24 Dec 2026)."""
+    With `count_from` (a sent demand's date): see _from_demand_date."""
     due = item.due_date
+    if count_from is not None:
+        return _from_demand_date(item, pays, as_of, cons_pct, gst_pct, count_from)
     cu, gu = item.amount, item.gst
     cons_i = gst_i = 0.0
     segments = []
-    last = count_from if count_from else (max(due, start) if start else due)
+    last = max(due, start) if start else due
     for when, _, amt, is_gst in pays:
         if when > as_of:
             break
-        on_time = count_from is not None and when <= due  # paid by the due date: no interest on it
-        if (
-            when > last and not on_time and (cu > 0 or gu > 0)
-        ):  # interest on what was unpaid until now
+        if when > last and (cu > 0 or gu > 0):  # interest on what was unpaid until now
             days = (when - last).days
             ci, gi = simple(cu, cons_pct, days), simple(gu, gst_pct, days)
             cons_i, gst_i = cons_i + ci, gst_i + gi
