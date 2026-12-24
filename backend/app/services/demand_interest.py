@@ -102,19 +102,30 @@ def paid_split(amount: int, gst: int, pays: list[tuple[date, int, int, bool]]) -
 
 
 def stage_interest(
-    item, pays, as_of: date, cons_pct: float, gst_pct: float, start: date | None = None
+    item,
+    pays,
+    as_of: date,
+    cons_pct: float,
+    gst_pct: float,
+    start: date | None = None,
+    count_from: date | None = None,
 ) -> dict | None:
     """Day-by-day interest on one stage from its due date (or `start`, the agreement date, if later) to
-    `as_of` (or until it was fully paid). Payments before the start just reduce what is unpaid."""
+    `as_of` (or until it was fully paid). Payments before the start just reduce what is unpaid.
+    With `count_from` (the demand date): once the due date has passed, the days count from the demand
+    date; what was paid by the due date carries none (manager's working, 24 Dec 2026)."""
     due = item.due_date
     cu, gu = item.amount, item.gst
     cons_i = gst_i = 0.0
     segments = []
-    last = max(due, start) if start else due
+    last = count_from if count_from else (max(due, start) if start else due)
     for when, _, amt, is_gst in pays:
         if when > as_of:
             break
-        if when > last and (cu > 0 or gu > 0):  # interest on what was unpaid until this payment
+        on_time = count_from is not None and when <= due  # paid by the due date: no interest on it
+        if (
+            when > last and not on_time and (cu > 0 or gu > 0)
+        ):  # interest on what was unpaid until now
             days = (when - last).days
             ci, gi = simple(cu, cons_pct, days), simple(gu, gst_pct, days)
             cons_i, gst_i = cons_i + ci, gst_i + gi
@@ -186,6 +197,8 @@ async def block(
     only: set[int] | None = None,
     due_on: date | None = None,
     due_map: dict[int, date] | None = None,
+    from_on: date | None = None,
+    from_map: dict[int, date] | None = None,
 ) -> dict:
     """See _block. With `only`, the customer's interest receipts are applied oldest stage first across all
     their stages, and this block gets only what is left on its own stages. With `due_on` (the due date
@@ -194,9 +207,18 @@ async def block(
     if only is None:
         return await _block(db, case, ledger, before_seq, as_of, None)
     override = due_map or (dict.fromkeys(only, due_on) if due_on else None)
-    full = await _block(db, case, ledger, None, as_of, None, None, override)
+    counts = from_map or (dict.fromkeys(only, from_on) if from_on else None)
+    full = await _block(db, case, ledger, None, as_of, None, None, override, counts)
     return await _block(
-        db, case, ledger, before_seq, as_of, only, for_stages(full, max(only), only), override
+        db,
+        case,
+        ledger,
+        before_seq,
+        as_of,
+        only,
+        for_stages(full, max(only), only),
+        override,
+        counts,
     )
 
 
@@ -224,8 +246,19 @@ async def for_demand(db, case: PostSalesCase, ledger: Ledger, d, as_of: date) ->
     own = set(stages_of(d))
     if d.issued_at is not None and d.due_date:
         on_letter = letter_stages(ledger, d, as_of)
-        return await block(db, case, ledger, max(own), as_of, on_letter, d.due_date)
+        return await block(
+            db, case, ledger, max(own), as_of, on_letter, d.due_date, None, demand_date(d)
+        )
     return await block(db, case, ledger, max(own), as_of, own)
+
+
+def demand_date(d) -> date | None:
+    """The demand date shown on a sent demand ("Demand date"): the day it was sent (IST)."""
+    from datetime import timedelta, timezone
+
+    if d.issued_at is None:
+        return None
+    return d.issued_at.astimezone(timezone(timedelta(hours=5, minutes=30))).date()
 
 
 def payable(b: dict) -> float:
@@ -240,6 +273,7 @@ async def for_case(db, case: PostSalesCase, ledger: Ledger, as_of: date) -> dict
     from app.models.demand import Demand, DemandStatus
 
     first: dict[int, date] = {}
+    since: dict[int, date] = {}
     for d in await db.scalars(
         select(Demand).where(Demand.case_id == case.id, Demand.status == DemandStatus.issued)
     ):
@@ -247,8 +281,12 @@ async def for_case(db, case: PostSalesCase, ledger: Ledger, as_of: date) -> dict
             continue
         for seq in letter_stages(ledger, d, as_of):
             if seq not in first or d.due_date < first[seq]:
-                first[seq] = d.due_date
-    parts = [await block(db, case, ledger, None, as_of, set(first), None, first)] if first else []
+                first[seq], since[seq] = d.due_date, demand_date(d)
+    parts = (
+        [await block(db, case, ledger, None, as_of, set(first), None, first, None, since)]
+        if first
+        else []
+    )
     receipts = await db.scalars(
         select(Receipt).where(
             Receipt.case_id == case.id,
@@ -278,6 +316,7 @@ async def _block(
     only: set[int] | None = None,
     payable_own: float | None = None,
     due_override: dict[int, date] | None = None,
+    count_from: dict[int, date] | None = None,
 ) -> dict:
     """Interest on every stage that is past its due date on `as_of` (including ones since paid late), less
     waivers and Interest receipts. With `before_seq` (a demand's last stage), only stages up to it count:
@@ -336,7 +375,8 @@ async def _block(
             continue
         # from the letter's due date as printed; otherwise not before the agreement registration
         start = None if fixed is not None else agreed_on
-        row = stage_interest(i, pays.get(i.seq, []), as_of, cons_pct, gst_pct, start)
+        since = (count_from or {}).get(i.seq) if fixed is not None else None
+        row = stage_interest(i, pays.get(i.seq, []), as_of, cons_pct, gst_pct, start, since)
         if row is None:
             why[i.seq] = "Paid on time"
             continue

@@ -4,9 +4,10 @@
     poetry run python -m app.services.interest_check --all      (every sent demand, checked)
 
 --all works out each sent demand's interest a second way, straight from the formula: for everything
-unpaid on its letter (its slabs and earlier dues), (agreement value unpaid x 10.85% + GST unpaid x 18%) / 365 x days since the letter's due date,
-plus 18% GST on that. Where a customer paid part of a slab during the delay, the CRM counts each
-day on what was unpaid that day, so the two differ and the reason is shown.
+unpaid on its letter (its slabs and earlier dues), (agreement value unpaid x 10.85% + GST unpaid
+x 18%) / 365 x days since the demand date (once the letter's due date has passed), plus 18% GST on
+that. Where a customer paid part of a slab during the delay, the CRM counts each day on what was
+unpaid that day, so the two differ and the reason is shown.
 
 Prints the agreement registration date, each stage's due date, payments, days late, the three parts of
 the formulae sheet (interest on agreement value, on GST, GST on interest) and, where a stage has none, why."""
@@ -114,8 +115,10 @@ async def audit(db, as_of: date) -> list[dict]:
                 continue
             paid_av, paid_gst = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
             av, gst = i.amount - paid_av, i.gst - paid_gst
-            start = d.due_date or max(i.due_date, agreed)  # the letter's printed due date
-            days = max(0, (as_of - start).days)
+            # once past the letter's due date, the days count from the demand date
+            due = d.due_date or max(i.due_date, agreed)
+            start = demand_interest.demand_date(d) or due
+            days = max(0, (as_of - start).days) if as_of > due else 0
             if av or gst:
                 days_shown.add(days)
             av_unpaid, gst_unpaid = av_unpaid + av, gst_unpaid + gst
