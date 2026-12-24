@@ -14,7 +14,7 @@ the formulae sheet (interest on agreement value, on GST, GST on interest) and, w
 
 import asyncio
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import select
 
@@ -115,9 +115,13 @@ async def audit(db, as_of: date) -> list[dict]:
                 continue
             paid_av, paid_gst = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
             av, gst = i.amount - paid_av, i.gst - paid_gst
-            # once past the letter's due date, the days count from the demand date
+            # once past the letter's due date: from the demand date, or the day after a part payment
             due = d.due_date or max(i.due_date, agreed)
             start = demand_interest.demand_date(d) or due
+            later = [dt for dt, *_ in pays.get(i.seq, []) if start <= dt <= as_of]
+            if later and (av or gst):
+                start = max(later) + timedelta(days=1)
+                reasons.add("part paid: the rest counts from the day after the payment")
             days = max(0, (as_of - start).days) if as_of > due else 0
             if av or gst:
                 days_shown.add(days)
@@ -125,8 +129,6 @@ async def audit(db, as_of: date) -> list[dict]:
             formula += demand_interest.simple(av, b["own_rate"], days) + demand_interest.simple(
                 gst, b["gst_rate"], days
             )
-            if any(dt > start for dt, *_ in pays.get(i.seq, [])):
-                reasons.add("paid in part during the delay (CRM counts each day's unpaid amount)")
         formula = round(round(formula, 2) * (1 + b["gst_on_interest_rate"] / 100), 2)
         interest_paid = sum(
             r.amount

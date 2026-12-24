@@ -1274,3 +1274,11 @@ from the first letter that asked for it (for_case). Centralize › Interest lett
 Manager's working: interest is calculated from the date the demand was generated (the "Demand date" on the card, the
 day it was sent), but only shows once the letter's due date has passed; nothing on what was paid by the due date
 (demand_interest.stage_interest count_from / demand_date).
+After a part payment, interest on what is left starts the next day (a part payment made by the due date restarts
+the count from the day after it; one made after the due date already did).
+
+### Demand date and part payments (24 Dec 2026)
+Manager's working: a sent demand's interest counts from its demand date (the day it was sent) and shows only once its
+due date has passed. If it was part paid on or after the demand date, interest on what is left starts the day after
+the last such payment (DMD-00057: part paid 16-12, Rs 48,000 left, 22-12 -> 5 days -> Rs 71.34). Payments before the
+demand date only reduce what is unpaid. (demand_interest._from_demand_date)
