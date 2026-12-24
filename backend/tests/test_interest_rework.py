@@ -41,11 +41,19 @@ async def pay(fin, chk, case_id, amount, ref, stage=None, days_ago=0, source="ow
     return rid
 
 
+def sent_on(day):
+    """A sent time whose demand date (IST) is `day`."""
+    from datetime import UTC, datetime, time
+
+    return datetime.combine(day, time(6), tzinfo=UTC)
+
+
 async def make_late(db, case_id, demand_id, days):
     """A sent demand `days` past the due date printed on its letter (its slabs too)."""
     db.expire_all()
     d = await db.get(Demand, demand_id)
     d.due_date = TODAY - timedelta(days=days)
+    d.issued_at = sent_on(d.due_date)  # demand date = due date: `days` from either
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case_id))
     for i in ledger.schedule:
         if i.seq in demands_svc.stages_of(d):
@@ -620,6 +628,7 @@ async def test_dmd_00047_counts_from_the_due_date_printed_on_the_letter(login_as
     db.expire_all()
     d = await db.get(Demand, did)
     d.due_date = mis.today() - timedelta(days=7)  # printed on the letter
+    d.issued_at = sent_on(d.due_date)
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     stage = next(i for i in ledger.schedule if i.seq == seq)
     stage.due_date = mis.today() - timedelta(days=4)  # a later date in the schedule
@@ -645,7 +654,6 @@ async def test_dmd_00047_charges_interest_on_everything_unpaid_on_its_letter(log
     """Manager's working (Priya Singh, 22 Dec 2026): DMD-00047's letter (by 15-12-2026) carries its own
     Rs 4,00,000 and DMD-00046's unpaid Rs 2,65,346 (GST 4,000 + 2,654). 7 days late:
     6,65,346 x 10.85% / 365 x 7 = 1,384 and 6,654 x 18% / 365 x 7 = 23."""
-    from datetime import UTC, datetime
     from types import SimpleNamespace
 
     await approved_ledger(login_as, case)
@@ -658,7 +666,7 @@ async def test_dmd_00047_charges_interest_on_everything_unpaid_on_its_letter(log
     await db.commit()
     c = await db.get(PostSalesCase, case)
     dmd_47 = SimpleNamespace(
-        issued_at=datetime.now(UTC),
+        issued_at=sent_on(TODAY - timedelta(days=7)),
         due_date=TODAY - timedelta(days=7),
         stage_seq=nxt.seq,
         covers=None,
@@ -680,7 +688,6 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
     """Two sent letters: Plinth's (10 days late) and the 1st Slab's (3 days late), which also shows
     Plinth as unpaid. Each letter charges what's unpaid on it from its own date; the customer's total
     (Centralize, Receipts) counts Plinth once, from its first letter, and the 1st Slab from its own."""
-    from datetime import UTC, datetime
     from types import SimpleNamespace
 
     await approved_ledger(login_as, case)
@@ -700,17 +707,19 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
                 demanded_on=due - timedelta(days=1),
                 due_date=due,
                 status=DemandStatus.issued,
-                issued_at=datetime.now(UTC),
+                issued_at=sent_on(due),
             )
         )
     await db.commit()
     c = await db.get(PostSalesCase, case)
-    now = datetime.now(UTC)
     first = SimpleNamespace(
-        issued_at=now, due_date=plinth.due_date, stage_seq=plinth.seq, covers=None
+        issued_at=sent_on(plinth.due_date),
+        due_date=plinth.due_date,
+        stage_seq=plinth.seq,
+        covers=None,
     )
     later_letter = SimpleNamespace(
-        issued_at=now, due_date=slab.due_date, stage_seq=slab.seq, covers=None
+        issued_at=sent_on(slab.due_date), due_date=slab.due_date, stage_seq=slab.seq, covers=None
     )
     on_first = demand_interest.letter_stages(ledger, first, TODAY)
     on_later = demand_interest.letter_stages(ledger, later_letter, TODAY)
@@ -732,3 +741,47 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
         plinth.seq: 3,
         slab.seq: 3,
     }  # the 1st Slab letter: everything unpaid on it, from its own date
+
+
+async def test_interest_counts_from_the_demand_date_once_the_due_date_has_passed(
+    login_as, db, case
+):
+    """Manager's working (24 Dec 2026): interest is counted from the date the demand was generated,
+    but only shows once its due date has passed; paid by the due date, there is none."""
+    from datetime import UTC, datetime, time
+    from types import SimpleNamespace
+
+    await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)
+    plinth.amount, plinth.gst = 4_00_000, 4_000
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    sent = datetime.combine(TODAY - timedelta(days=9), time(6), tzinfo=UTC)  # demand date
+    dmd = SimpleNamespace(
+        issued_at=sent, due_date=TODAY - timedelta(days=8), stage_seq=plinth.seq, covers=None
+    )
+    assert demand_interest.demand_date(dmd) == TODAY - timedelta(days=9)
+    b = await demand_interest.for_demand(db, c, ledger, dmd, TODAY)
+    row = next(r for r in b["rows"] if r["seq"] == plinth.seq)
+    assert row["days"] == 9  # from the demand date, not the due date
+    assert row["own_interest"] == round(demand_interest.simple(4_00_000, 10.85, 9), 2)
+    # not yet past the due date: nothing shows
+    early = SimpleNamespace(
+        issued_at=datetime.now(UTC),
+        due_date=TODAY + timedelta(days=1),
+        stage_seq=plinth.seq,
+        covers=None,
+    )
+    assert (await demand_interest.for_demand(db, c, ledger, early, TODAY))["rows"] == []
+    # paid in full by the due date: none
+    pays = [(dmd.due_date, None, 4_04_000, False)]
+    on_time = demand_interest.stage_interest(
+        SimpleNamespace(amount=4_00_000, gst=4_000, due_date=dmd.due_date),
+        pays,
+        TODAY,
+        10.85,
+        18,
+        None,
+        demand_interest.demand_date(dmd),
+    )
+    assert on_time is None or (on_time["own_interest"], on_time["gst_interest"]) == (0, 0)

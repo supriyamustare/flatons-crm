@@ -1269,3 +1269,8 @@ Rs 2,65,346 still unpaid from DMD-00046 that its letter carries (GST 4,000 + 2,6
 interest = everything unpaid on its letter (its slabs and earlier dues), from the date printed on it
 (demand_interest.for_demand / letter_stages). A customer's total (Centralize, Receipts) counts each unpaid slab once,
 from the first letter that asked for it (for_case). Centralize › Interest letters updates every letter with interest.
+
+### Interest counts from the demand date once the due date has passed (24 Dec 2026)
+Manager's working: interest is calculated from the date the demand was generated (the "Demand date" on the card, the
+day it was sent), but only shows once the letter's due date has passed; nothing on what was paid by the due date
+(demand_interest.stage_interest count_from / demand_date).
