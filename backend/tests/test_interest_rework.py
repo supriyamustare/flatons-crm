@@ -399,7 +399,16 @@ async def test_a_corrected_letter_counts_from_its_own_due_date(login_as, db, cas
     new_due = (await db.get(Demand, new["id"])).due_date
     assert next(i for i in ledger.schedule if i.seq == seq).due_date == new_due != original_due
     after = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
-    assert after["interest_due"] == 0 and after["interest_today"] == 0  # not yet due
+    # not yet due: only the interest carried from the letter it replaced (manager's working, 28 Dec)
+    db.expire_all()
+    c = await db.get(PostSalesCase, case)
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    nd = await db.get(Demand, new["id"])
+    carried = await demand_interest.carried_before(
+        db, c, ledger, nd, demand_interest.letter_stages(ledger, nd, TODAY)
+    )
+    assert carried["gross"] > 0
+    assert after["interest_today"] == demand_interest.rupees(carried["gross"])
     # 5 days after the corrected letter's due date: 5 days of interest, not counted from the old date
     stage = await make_late(db, case, new["id"], 5)
     late = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
@@ -732,7 +741,19 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
         one = await demand_interest.block(db, c, ledger, None, TODAY, {seq}, None, {seq: due})
         want += one["payable"]
     total = await demand_interest.for_case(db, c, ledger, TODAY)
-    assert abs(total["payable"] - want) <= 0.05
+    latest = await db.scalar(
+        select(Demand).where(Demand.case_id == case, Demand.stage_seq == slab.seq)
+    )
+    # the latest letter carries Plinth's interest from its first letter (manager's working, 28 Dec)
+    assert (
+        total["payable"]
+        == (await demand_interest.for_demand(db, c, ledger, latest, TODAY))["payable"]
+    )
+    nd = await db.get(Demand, latest.id)
+    carried = await demand_interest.carried_before(
+        db, c, ledger, nd, demand_interest.letter_stages(ledger, nd, TODAY)
+    )
+    assert carried["gross"] > 0 and total["payable"] > carried["gross"]
     letters = (await demand_interest.for_demand(db, c, ledger, first, TODAY))["payable"] + (
         await demand_interest.for_demand(db, c, ledger, later_letter, TODAY)
     )["payable"]
@@ -822,3 +843,66 @@ def test_after_a_part_payment_interest_on_the_rest_starts_the_next_day():
         demand_on,
     )
     assert early["days"] == 6 and early["own_unpaid"] == 1_05_000
+
+
+async def test_dmd_00063_carries_the_earlier_letters_interest(login_as, db, case):
+    """Manager's working (28 Dec 2026, Harsh): the earlier letter's interest (Rs 4,414.30) is carried
+    into DMD-00063, and each day of delay adds interest on the unpaid Rs 9,89,250 (and on the carried
+    interest too): one day -> 4,414 + 9,89,250 x 10.85% / 365 (294.06) = 4,708 (+ GST lines)."""
+    from datetime import UTC, datetime, time
+
+    await approved_ledger(login_as, case)
+    ledger, plinth = await overdue_plinth(db, case)
+    plinth.amount, plinth.gst = 9_89_250, 9_000
+    await db.commit()
+
+    def sent(days_ago):
+        return datetime.combine(TODAY - timedelta(days=days_ago), time(6), tzinfo=UTC)
+
+    old = Demand(  # the earlier letter, replaced
+        case_id=case,
+        stage_seq=plinth.seq,
+        stage_name="Plinth",
+        stage_amount=1,
+        previous_dues=0,
+        total_due=1,
+        demanded_on=TODAY - timedelta(days=7),
+        due_date=TODAY - timedelta(days=6),
+        status=DemandStatus.cancelled,
+        cancel_reason="Revised after part payment",
+        cancelled_at=sent(1),
+        issued_at=sent(7),
+    )
+    db.add(old)
+    await db.flush()
+    new = Demand(
+        case_id=case,
+        stage_seq=plinth.seq,
+        stage_name="Plinth",
+        stage_amount=1,
+        previous_dues=0,
+        total_due=1,
+        demanded_on=TODAY - timedelta(days=1),
+        due_date=TODAY - timedelta(days=1),
+        status=DemandStatus.issued,
+        issued_at=sent(1),
+        supersedes_id=old.id,
+    )
+    db.add(new)
+    await db.commit()
+    c = await db.get(PostSalesCase, case)
+    on_letter = demand_interest.letter_stages(ledger, new, TODAY)
+    carried = await demand_interest.carried_before(db, c, ledger, new, on_letter)
+    sim = demand_interest.simple
+    # the old letter's interest: 6 days (its demand date to the new one's) on all that was unpaid
+    av_old = round(sim(9_89_250, 10.85, 6), 2)
+    assert carried["own"] >= av_old and carried["gross"] > 0
+    b = await demand_interest.for_demand(db, c, ledger, new, TODAY)
+    row = next(r for r in b["rows"] if r.get("carried"))
+    own = next(r for r in b["rows"] if r["seq"] == plinth.seq)
+    assert own["days"] == 1 and own["own_interest"] == round(sim(9_89_250, 10.85, 1), 2) == 294.06
+    assert row["compound_interest"] == round(sim(carried["gross"], 10.85, 1), 2)
+    one_day = row["compound_interest"] + sum(
+        r["own_interest"] + r["gst_interest"] for r in b["rows"] if not r.get("carried")
+    )  # every unpaid amount on the letter, 1 day, plus interest on the carried interest
+    assert abs(b["payable"] - (carried["gross"] + one_day * 1.18)) < 0.05

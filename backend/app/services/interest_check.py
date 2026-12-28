@@ -79,6 +79,14 @@ async def explain(db, did: int, as_of: date) -> list[str]:
         f"  interest accrued (AV + GST): Rs {b['accrued']:,.2f}   GST on it: Rs {b['gst_on_accrued']:,.2f}"
         f"   interest received: Rs {b['received_gross']:,.2f}",
         f"  total dues towards interest now (stages up to this demand): Rs {b['payable']:,.2f}",
+        *(
+            [
+                f"  incl. Rs {b['carried']:,.2f} interest carried from earlier letters, and interest "
+                "on it from this demand date"
+            ]
+            if b.get("carried")
+            else []
+        ),
         "  (* = stages this demand covers)",
     ]
     return out
@@ -130,6 +138,15 @@ async def audit(db, as_of: date) -> list[dict]:
                 gst, b["gst_rate"], days
             )
         formula = round(round(formula, 2) * (1 + b["gst_on_interest_rate"] / 100), 2)
+        # interest carried from earlier letters, plus interest on it once past the due date
+        carried = await demand_interest.carried_before(db, case, ledger, d, on_letter)
+        if carried["gross"] > 0:
+            cdays = (as_of - demand_interest.demand_date(d)).days if as_of > d.due_date else 0
+            on_it = demand_interest.simple(carried["gross"], b["own_rate"], max(cdays, 0))
+            formula = round(
+                formula + carried["gross"] + on_it * (1 + b["gst_on_interest_rate"] / 100), 2
+            )
+            reasons.add(f"incl. Rs {carried['gross']:,.2f} carried from earlier letters")
         interest_paid = sum(
             r.amount
             for r in receipts

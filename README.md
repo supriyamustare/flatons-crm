@@ -1282,3 +1282,9 @@ Manager's working: a sent demand's interest counts from its demand date (the day
 due date has passed. If it was part paid on or after the demand date, interest on what is left starts the day after
 the last such payment (DMD-00057: part paid 16-12, Rs 48,000 left, 22-12 -> 5 days -> Rs 71.34). Payments before the
 demand date only reduce what is unpaid. (demand_interest._from_demand_date)
+
+### Interest carried into the next letter (28 Dec 2026)
+Manager's working (Harsh, DMD-00063): interest already built up on a letter's unpaid amounts under earlier letters
+(including one it replaced) is carried into it, up to its demand date (demand_interest.carried_before), and once its
+due date passes, each day adds interest on the unpaid amounts and on the carried interest too, at 10.85%
+(4,414.30 + 1 day on 9,89,250 = 294.06 -> 4,708, plus the GST lines). A customer's total is their latest letter's.

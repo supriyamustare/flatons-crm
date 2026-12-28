@@ -293,10 +293,99 @@ async def for_demand(db, case: PostSalesCase, ledger: Ledger, d, as_of: date) ->
     own = set(stages_of(d))
     if d.issued_at is not None and d.due_date:
         on_letter = letter_stages(ledger, d, as_of)
-        return await block(
+        b = await block(
             db, case, ledger, max(own), as_of, on_letter, d.due_date, None, demand_date(d)
         )
+        return await _add_carried(db, case, ledger, d, on_letter, as_of, b)
     return await block(db, case, ledger, max(own), as_of, own)
+
+
+async def carried_before(db, case: PostSalesCase, ledger: Ledger, d, on_letter: set[int]) -> dict:
+    """Interest already built up on this letter's unpaid amounts under earlier sent letters (including
+    one it replaced), up to this letter's demand date: each amount from the first letter that asked
+    for it. Gross, before Interest receipts. Manager's working (DMD-00063, Harsh): Rs 4,414.30 from
+    the earlier letter, carried into DMD-00063."""
+    from app.models.demand import Demand
+
+    on = demand_date(d)
+    first_due: dict[int, date] = {}
+    first_on: dict[int, date] = {}
+    for x in await db.scalars(
+        select(Demand).where(
+            Demand.case_id == case.id,
+            Demand.id != getattr(d, "id", None),
+            Demand.issued_at.is_not(None),
+        )
+    ):
+        x_on = demand_date(x)
+        if not x.due_date or x_on is None or x_on >= on:
+            continue
+        for seq in letter_stages(ledger, x, x_on) & on_letter:
+            if seq not in first_on or x_on < first_on[seq]:
+                first_due[seq], first_on[seq] = x.due_date, x_on
+    if not first_on:
+        return {"own": 0.0, "gst": 0.0, "gst_on": 0.0, "gross": 0.0, "since": None}
+    b = await _block(db, case, ledger, None, on, set(first_on), None, first_due, first_on)
+    own_i = round(sum(r["own_interest"] for r in b["rows"]), 2)
+    gst_i = round(sum(r["gst_interest"] for r in b["rows"]), 2)
+    gst_on = round((own_i + gst_i) * b["gst_on_interest_rate"] / 100, 2)
+    return {
+        "own": own_i,
+        "gst": gst_i,
+        "gst_on": gst_on,
+        "gross": round(own_i + gst_i + gst_on, 2),
+        "since": min(first_on.values()),
+    }
+
+
+async def _add_carried(db, case, ledger, d, on_letter, as_of: date, b: dict) -> dict:
+    """Add to a sent letter's interest what was carried from earlier letters, and -- once its due
+    date has passed -- interest on that carried amount at the agreement-value rate (interest on
+    interest), from its demand date. Interest receipts are taken off once, from the total."""
+    c = await carried_before(db, case, ledger, d, on_letter)
+    if c["gross"] <= 0:
+        return b
+    on = demand_date(d)
+    days = (as_of - on).days if as_of > d.due_date else 0
+    compound = round(simple(c["gross"], b["own_rate"], days), 2) if days > 0 else 0.0
+    tax = b["gst_on_interest_rate"]
+    row = {
+        "stage": "Interest carried from earlier letters",
+        "seq": 0,
+        "carried": True,
+        "carried_amount": c["gross"],
+        "due_date": d.due_date.isoformat(),
+        "interest_from": (c["since"] or on).isoformat(),
+        "days": days,
+        "own_unpaid": 0,
+        "gst_unpaid": 0,
+        "own_interest": round(c["own"] + compound, 2),  # incl. interest on the carried interest
+        "gst_interest": c["gst"],
+        "gst_on_interest": round(c["gst_on"] + compound * tax / 100, 2),
+        "paid_late": False,
+        "segments": [],
+        "compound_interest": compound,
+    }
+    rows = [row, *b["rows"]]
+    accrued = round(sum(r["own_interest"] + r["gst_interest"] for r in rows), 2)
+    gst_on_accrued = round(sum(r["gst_on_interest"] for r in rows), 2)
+    gross = round(accrued + gst_on_accrued, 2)
+    payable = round(max(0.0, gross - b["received_gross"]), 2)
+    if payable < 1:
+        payable = 0.0
+    share = payable / gross if gross else 0.0
+    total = round(accrued * share, 2)
+    return {
+        **b,
+        "rows": rows,
+        "carried": c["gross"],
+        "accrued": accrued,
+        "gst_on_accrued": gst_on_accrued,
+        "received": round(accrued - total, 2),
+        "total": total,
+        "gst_on_interest": round(payable - total, 2),
+        "payable": payable,
+    }
 
 
 def demand_date(d) -> date | None:
@@ -314,26 +403,19 @@ def payable(b: dict) -> float:
 
 
 async def for_case(db, case: PostSalesCase, ledger: Ledger, as_of: date) -> dict:
-    """A customer's interest: every unpaid amount on their sent letters counted once, from the date of
-    the first letter that asked for it (adding up the letters would count an earlier due shown on a
-    later letter twice)."""
+    """A customer's interest: that of their latest sent letter, which carries everything unpaid and
+    the interest built up on earlier letters (adding the letters up would count it twice)."""
     from app.models.demand import Demand, DemandStatus
 
-    first: dict[int, date] = {}
-    since: dict[int, date] = {}
-    for d in await db.scalars(
-        select(Demand).where(Demand.case_id == case.id, Demand.status == DemandStatus.issued)
-    ):
-        if d.issued_at is None or not d.due_date:
-            continue
-        for seq in letter_stages(ledger, d, as_of):
-            if seq not in first or d.due_date < first[seq]:
-                first[seq], since[seq] = d.due_date, demand_date(d)
-    parts = (
-        [await block(db, case, ledger, None, as_of, set(first), None, first, None, since)]
-        if first
-        else []
-    )
+    sent = [
+        d
+        for d in await db.scalars(
+            select(Demand).where(Demand.case_id == case.id, Demand.status == DemandStatus.issued)
+        )
+        if d.issued_at is not None and d.due_date
+    ]
+    latest = max(sent, key=lambda d: (demand_date(d), d.stage_seq, d.id)) if sent else None
+    parts = [await for_demand(db, case, ledger, latest, as_of)] if latest is not None else []
     receipts = await db.scalars(
         select(Receipt).where(
             Receipt.case_id == case.id,

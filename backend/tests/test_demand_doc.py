@@ -384,19 +384,25 @@ async def test_every_customers_letter_can_be_updated_with_todays_interest(
     await db.commit()
     live = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == plinth_id)
     rows = (await fin.get("/api/collections/interest-letters")).json()["rows"]
-    assert [(r["demand_id"], r["interest"]) for r in rows] == [(plinth_id, live["interest_today"])]
+    slab_live = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == slab["id"])
+    # the 1st Slab letter isn't late, but it carries the Plinth letter's interest (28 Dec 2026)
+    assert [(r["demand_id"], r["interest"]) for r in rows] == [
+        (plinth_id, live["interest_today"]),
+        (slab["id"], slab_live["interest_today"]),
+    ]
+    assert 0 < slab_live["interest_today"] <= live["interest_today"]
     # staff start it; it runs in the background
     queued = []
     monkeypatch.setattr(tasks.interest_letters, "delay", lambda *a: queued.append(a))
     mgmt, _ = await login_as(Role.management)  # sees Centralize, doesn't send letters
     assert (await mgmt.post("/api/collections/interest-letters", json={})).status_code == 403
     r = await fin.post("/api/collections/interest-letters", json={"email": True})
-    assert r.status_code == 200 and r.json()["queued"] == 1
+    assert r.status_code == 200 and r.json()["queued"] == 2
     user_id, ids, email = queued[0]
-    assert ids == [plinth_id] and email is True  # 1st Slab isn't late: nothing to update
+    assert ids == [plinth_id, slab["id"]] and email is True
     # what the background job does
     done = await interest_letters.update(db, TODAY, user_id, ids, email)
-    assert (done["updated"], done["emailed"], done["failed"]) == (1, 1, [])
+    assert (done["updated"], done["emailed"], done["failed"]) == (2, 2, [])
     v = await db.scalar(
         select(DemandDoc).where(DemandDoc.demand_id == plinth_id).order_by(DemandDoc.version.desc())
     )
@@ -404,16 +410,16 @@ async def test_every_customers_letter_can_be_updated_with_todays_interest(
     t = " ".join(re.sub(r"<[^>]+>", " ", text_of(svc.path_of(v.file_path))).split())
     shown = t[t.find("Total Dues Towards Interest") :].split()[4]
     assert round(float(shown.replace(",", ""))) == live["interest_today"]
-    # the 1st Slab letter isn't updated: a demand carries only its own slabs' interest
+    # the 1st Slab letter is updated too, with the interest carried from the Plinth letter
     assert (
         await db.scalar(
             select(DemandDoc).where(
                 DemandDoc.demand_id == slab["id"], DemandDoc.source == "interest"
             )
         )
-        is None
+        is not None
     )
-    assert "1 letter(s) updated with today's interest, 1 emailed" == interest_letters.summary(
+    assert "2 letter(s) updated with today's interest, 2 emailed" == interest_letters.summary(
         done, True
     )
 
