@@ -14,7 +14,7 @@ the formulae sheet (interest on agreement value, on GST, GST on interest) and, w
 
 import asyncio
 import sys
-from datetime import date, timedelta
+from datetime import date
 
 from sqlalchemy import select
 
@@ -108,9 +108,12 @@ async def audit(db, as_of: date) -> list[dict]:
             continue
         b = await demand_interest.for_demand(db, case, ledger, d, as_of)
         crm = b["payable"]
-        on_letter = demand_interest.letter_stages(
-            ledger, d, as_of
-        )  # its slabs + earlier unpaid dues
+        on_letter = demand_interest.letter_stages(ledger, d, as_of)  # its slabs + earlier dues
+        since = (
+            await demand_interest._counts_from(db, case, d, on_letter, as_of)
+            if d.issued_at is not None and d.due_date
+            else None
+        )
         receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
         pays = demand_interest.stage_payments(receipts, as_of)
         agreed = date.fromisoformat(b["agreement_on"]) if b["agreement_on"] else None
@@ -123,12 +126,11 @@ async def audit(db, as_of: date) -> list[dict]:
                 continue
             paid_av, paid_gst = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
             av, gst = i.amount - paid_av, i.gst - paid_gst
-            # once past the letter's due date: from the demand date, or the day after a part payment
+            # once past the letter's due date: from the demand date, or -- after a part payment on
+            # anything on the letter -- from the day after it, for the whole letter
             due = d.due_date or max(i.due_date, agreed)
-            start = demand_interest.demand_date(d) or due
-            later = [dt for dt, *_ in pays.get(i.seq, []) if start <= dt <= as_of]
-            if later and (av or gst):
-                start = max(later) + timedelta(days=1)
+            start = since or demand_interest.demand_date(d) or due
+            if since and since != demand_interest.demand_date(d) and (av or gst):
                 reasons.add("part paid: the rest counts from the day after the payment")
             days = max(0, (as_of - start).days) if as_of > due else 0
             if av or gst:

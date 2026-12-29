@@ -1288,3 +1288,11 @@ Manager's working (Harsh, DMD-00063): interest already built up on a letter's un
 (including one it replaced) is carried into it, up to its demand date (demand_interest.carried_before), and once its
 due date passes, each day adds interest on the unpaid amounts and on the carried interest too, at 10.85%
 (4,414.30 + 1 day on 9,89,250 = 294.06 -> 4,708, plus the GST lines). A customer's total is their latest letter's.
+Carried interest is worked out day by day from the earlier letter's demand date (once its due date had passed) to
+the new letter's: a part payment reduces what is unpaid from that day, and what was built up before it is kept
+(DMD-00063 showed Rs 3,980 because the "next day" rule had wiped it).
+
+Carried interest = what the previous letter showed the day before this one (DMD-00058: Rs 24,75,000, 16-12 to 22-12 =
+6 days = Rs 4,414.30); a part payment's day isn't charged. After a part payment on anything on a letter, the whole
+letter's own interest (and interest on the carried amount) counts from the next day (DMD-00063: from 24-12, so on
+25-12: 4,414.30 + 294.06 = 4,708).
