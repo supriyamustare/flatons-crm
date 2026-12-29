@@ -32,6 +32,7 @@ DEFAULT_TEMPLATE: dict[str, Any] = {
     "registration_pct": 1.0,
     "registration_cap": 30000,
     "legal_charges": 10000,
+    "cancellation_charge": 300000,  # deducted from what was received when a registered agreement is cancelled
     "stages": [{"name": "Booking", "pct": 10}, {"name": "On agreement", "pct": 90}],
     "notes": [],
     "signatory": "",

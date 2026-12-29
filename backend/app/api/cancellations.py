@@ -151,6 +151,33 @@ def _stage(c: Cancellation, *allowed: str) -> None:
         )
 
 
+CHARGE_LABEL = "Cancellation charge (registered agreement)"
+
+
+async def registered_agreement(db, case: PostSalesCase):
+    """The case's registered agreement, if any (registered or the signed copy uploaded)."""
+    from app.models.agreement import Agreement, AgreementStatus
+
+    a = await db.scalar(
+        select(Agreement)
+        .where(Agreement.case_id == case.id, Agreement.status != AgreementStatus.cancelled)
+        .order_by(Agreement.id.desc())
+    )
+    return a if a is not None and a.registered_on is not None else None
+
+
+async def cancellation_charge(db, case: PostSalesCase) -> int:
+    """The fixed charge for cancelling a registered agreement: the project's setting (Rs 3,00,000 by
+    default); none if the agreement isn't registered."""
+    from app.models.project import Project
+    from app.services.cost_sheet import merged
+
+    if await registered_agreement(db, case) is None:
+        return 0
+    project = await db.get(Project, case.booking.project_id)
+    return int(merged(project.cost_sheet, None).get("cancellation_charge", 300_000))
+
+
 async def position(db: DbSession, case: PostSalesCase) -> dict:
     """What has actually been received, and what's outstanding or disputed (step 5's check)."""
     receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
@@ -173,8 +200,17 @@ async def position(db: DbSession, case: PostSalesCase) -> dict:
             select(Ticket).where(Ticket.case_id == case.id, Ticket.status != TicketStatus.closed)
         )
     )
+    received = sum(r.amount for r in confirmed if r.source.value != "interest")
+    a = await registered_agreement(db, case)
+    charge = await cancellation_charge(db, case)
     return {
-        "received": sum(r.amount for r in confirmed if r.source.value != "interest"),
+        "received": received,
+        # cancelling a registered agreement: the fixed charge comes off what was received
+        "agreement_registered": a is not None,
+        "registration_no": a.registration_no if a is not None else None,
+        "registered_on": a.registered_on.isoformat() if a is not None else None,
+        "cancellation_charge": charge,
+        "refundable": max(0, received - charge),
         "interest_received": sum(r.amount for r in confirmed if r.source.value == "interest"),
         "received_own": sum(r.amount for r in confirmed if r.source in payments.OWN),
         "loan_disbursed": sum(r.amount for r in confirmed if r.source.value == "loan"),
@@ -478,10 +514,22 @@ async def settlement(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"{pos['unconfirmed_receipts']} receipt(s) still need confirming or rejecting before the settlement",
         )
-    total = sum(d.amount for d in body.deductions)
+    # a registered agreement: the cancellation charge is deducted automatically
+    deductions = [d.model_dump() for d in body.deductions if d.label != CHARGE_LABEL]
+    if pos["cancellation_charge"] > 0:
+        deductions.insert(
+            0,
+            {
+                "label": CHARGE_LABEL,
+                "amount": pos["cancellation_charge"],
+                "basis": f"Fixed charge for cancelling registered agreement {pos['registration_no'] or ''}".strip(),
+                "automatic": True,
+            },
+        )
+    total = sum(d["amount"] for d in deductions)
     c.settlement = {
         "snapshot": pos,
-        "deductions": [d.model_dump() for d in body.deductions],
+        "deductions": deductions,
         "total_deductions": total,
         "refund": max(0, pos["received"] - total),
         "balance_due_from_customer": max(0, total - pos["received"]),

@@ -13,6 +13,16 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kol
 const STEPS = [["requested", "Requested"], ["reviewed", "Legal and commercial review"], ["settlement_proposed", "Settlement calculated"], ["approved", "Approved"],
   ["communicated", "Letter sent"], ["closed", "Closed"]] as const;
 
+/** Cancelling a registered agreement: the fixed charge comes off what was received; the rest is refundable. */
+export function RefundFigures({ pos }: { pos: Any }) {
+  return (
+    <dl aria-label="Refund on cancelling the registered agreement" className="grid grid-cols-3 gap-2 text-sm">
+      <div className="rounded-lg bg-paper p-2"><dt className="text-xs text-muted">Total received</dt><dd className="font-semibold tabular-nums">{inr(pos.received)}</dd></div>
+      <div className="rounded-lg bg-paper p-2"><dt className="text-xs text-muted">Less: cancellation charge</dt><dd className="font-semibold tabular-nums">({inr(pos.cancellation_charge)})</dd></div>
+      <div className="rounded-lg bg-forest-50 p-2"><dt className="text-xs text-muted">Refundable amount</dt><dd className="font-semibold tabular-nums text-forest-900">{inr(pos.refundable)}</dd></div>
+    </dl>);
+}
+
 export function CancellationTab({ caseId }: { caseId: number }) {
   const key = ["cancellation", caseId];
   const q = useQuery({ queryKey: key, queryFn: async () => (await api.get<Any>(`/post-sales/cases/${caseId}/cancellation`)).data });
@@ -30,12 +40,14 @@ export function CancellationTab({ caseId }: { caseId: number }) {
   if (q.isError) return <Alert>{errorMessage(q.error)}</Alert>;
   const s = q.data; const c = s.cancellation; const pos = s.position;
   const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const Position = () => (
+  const Position = () => (<>
     <dl aria-label="Money position" className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
       {([["Received (confirmed)", inr(pos.received)], ["Own funds", inr(pos.received_own)], ["Loan disbursed", inr(pos.loan_disbursed)], ["Outstanding demands", inr(pos.outstanding_demands)],
         ["Open tickets", pos.open_tickets.length ? pos.open_tickets.join(", ") : "None"]] as const).map(([l, v]) =>
         <div key={l} className="rounded-lg bg-paper p-2"><dt className="text-xs text-muted">{l}</dt><dd className="font-semibold tabular-nums">{v}</dd></div>)}
-    </dl>);
+    </dl>
+    {pos.agreement_registered && <RefundFigures pos={pos} />}
+  </>);
   const History = () => s.history.length > 0 ? <p className="text-xs text-muted">Earlier requests: {s.history.map((h: Any) => `${h.number} (${h.status}: ${h.reason})`).join("; ")}</p> : null;
 
   if (!c) return (
@@ -81,7 +93,7 @@ export function CancellationTab({ caseId }: { caseId: number }) {
       </section>
       <section aria-label="Settlement" className="rounded-xl bg-white p-4 text-sm ring-1 ring-line">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Settlement</h3>
-          {can.settlement && <Button variant="secondary" onClick={() => { setDed((st?.deductions ?? []).map((d: Any) => ({ ...d, amount: String(d.amount) }))); open("settlement", { note: st?.note ?? "" }); }}>{st ? "Revise settlement" : "Calculate settlement"}</Button>}</div>
+          {can.settlement && <Button variant="secondary" onClick={() => { setDed((st?.deductions ?? []).filter((d: Any) => !d.automatic).map((d: Any) => ({ ...d, amount: String(d.amount) }))); open("settlement", { note: st?.note ?? "" }); }}>{st ? "Revise settlement" : "Calculate settlement"}</Button>}</div>
         {st ? <>
           <table className="mt-2 w-full text-sm"><caption className="sr-only">Deductions</caption><tbody>
             <tr className="border-b border-line"><th scope="row" className="py-1 text-left font-normal">Received (confirmed receipts)</th><td className="text-right tabular-nums">{inr(st.snapshot.received)}</td></tr>
@@ -129,6 +141,7 @@ export function CancellationTab({ caseId }: { caseId: number }) {
             <TextArea label="Review" value={f.note} onChange={set("note")} rows={3} maxLength={2000} /></>}
           {dlg === "settlement" && <>
             <p className="text-xs text-muted">Received (confirmed): {inr(pos.received)}. Each deduction needs its basis (clause or calculation).</p>
+            {pos.cancellation_charge > 0 && <p className="rounded-lg bg-paper p-2 text-sm">Cancellation charge (registered agreement): <b>{inr(pos.cancellation_charge)}</b>, deducted automatically. Add any other deductions below.</p>}
             {ded.map((d, i) => <div key={i} className="grid grid-cols-[1fr_8rem_auto] items-end gap-2">
               <TextInput label={`Deduction ${i + 1}`} value={d.label} onChange={(e) => setDed(ded.map((x, j) => j === i ? { ...x, label: e.target.value } : x))} />
               <TextInput label="Amount (₹)" type="number" min={1} value={d.amount} onChange={(e) => setDed(ded.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} />

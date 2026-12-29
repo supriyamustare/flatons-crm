@@ -1296,3 +1296,9 @@ Carried interest = what the previous letter showed the day before this one (DMD-
 6 days = Rs 4,414.30); a part payment's day isn't charged. After a part payment on anything on a letter, the whole
 letter's own interest (and interest on the carried amount) counts from the next day (DMD-00063: from 24-12, so on
 25-12: 4,414.30 + 294.06 = 4,708).
+
+### Cancelling a registered agreement (29 Dec 2026)
+Agreement tab › "Cancel registered agreement" (once the agreement is registered): total received (confirmed, excluding
+interest receipts), less the cancellation charge (Cost sheet settings › "Cancellation charge, registered agreement",
+Rs 3,00,000 by default), = refundable amount. "Start cancellation…" opens the Cancellation tab; its settlement step
+deducts the charge automatically ("Cancellation charge (registered agreement)"), on top of any other deductions.

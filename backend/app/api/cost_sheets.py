@@ -58,6 +58,8 @@ class TemplateIn(BaseModel):
     registration_pct: Pct = 1.0
     registration_cap: Money = 30000
     legal_charges: Money = 10000
+    # deducted from what was received when a registered agreement is cancelled
+    cancellation_charge: Money = 300000
     demand_due_days: Annotated[int, Field(ge=0, le=90)] = (
         15  # days to pay after a stage is demanded
     )

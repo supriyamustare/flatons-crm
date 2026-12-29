@@ -301,3 +301,74 @@ async def test_the_preparer_cannot_approve_even_with_both_roles(login_as, case):
     for kind in ("finance", "management"):
         r = await admin.post(f"/api/post-sales/cases/{case}/cancellation/approve/{kind}", json={})
         assert r.status_code == 403 and "prepared the settlement" in r.text
+
+
+async def register(db, case_id, on=TODAY):
+    from app.models.agreement import Agreement
+
+    db.add(
+        Agreement(
+            case_id=case_id, status="registered", registered_on=on, registration_no="PUN-1234"
+        )
+    )
+    await db.commit()
+
+
+async def test_cancelling_a_registered_agreement_deducts_the_cancellation_charge(
+    login_as, db, case
+):
+    """A registered agreement cancelled: Rs 3,00,000 comes off the total received automatically and
+    the rest is the refundable amount (29 Dec 2026)."""
+    fin, chk = await approved_ledger(login_as, case)
+    rid = (await chk.get(f"/api/post-sales/cases/{case}/receipts")).json()["receipts"][0]["id"]
+    await chk.post(f"/api/post-sales/cases/{case}/receipts/{rid}/confirm")
+    # not registered yet: no charge
+    pos = (await st(fin, case))["position"]
+    assert pos["agreement_registered"] is False and pos["cancellation_charge"] == 0
+    assert pos["refundable"] == pos["received"] == PAID
+    await register(db, case)
+    pos = (await st(fin, case))["position"]
+    assert (pos["agreement_registered"], pos["registration_no"]) == (True, "PUN-1234")
+    assert pos["cancellation_charge"] == 300_000
+    assert pos["refundable"] == max(0, PAID - 300_000)
+    # the settlement deducts it automatically; other deductions are added on top, never twice
+    await reviewed(login_as, case)
+    s = (
+        await fin.put(
+            f"/api/post-sales/cases/{case}/cancellation/settlement",
+            json={
+                "deductions": [
+                    {"label": "Brokerage recovered", "amount": 10_000, "basis": "Clause 12.4"},
+                    {
+                        "label": "Cancellation charge (registered agreement)",
+                        "amount": 1,
+                        "basis": "typed in again by mistake",
+                    },
+                ]
+            },
+        )
+    ).json()["cancellation"]["settlement"]
+    charge = s["deductions"][0]
+    assert charge["label"] == "Cancellation charge (registered agreement)" and charge["automatic"]
+    assert charge["amount"] == 300_000 and "PUN-1234" in charge["basis"]
+    assert [d["label"] for d in s["deductions"]] == [
+        "Cancellation charge (registered agreement)",
+        "Brokerage recovered",
+    ]
+    assert s["total_deductions"] == 310_000
+    assert s["refund"] == max(0, PAID - 310_000)
+    assert s["balance_due_from_customer"] == max(0, 310_000 - PAID)
+
+
+async def test_the_cancellation_charge_is_a_project_setting(login_as, db, case):
+    from app.models.project import Project
+
+    fin, chk = await approved_ledger(login_as, case)
+    await register(db, case)
+    c = await db.get(PostSalesCase, case)
+    p = await db.get(Project, c.booking.project_id)
+    p.cost_sheet = {**(p.cost_sheet or {}), "cancellation_charge": 250_000}
+    await db.commit()
+    pos = (await st(fin, case))["position"]
+    assert pos["cancellation_charge"] == 250_000
+    assert pos["refundable"] == max(0, pos["received"] - 250_000)

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
 import type { FormEvent } from "react";
 import { Check, FileText, X } from "lucide-react";
 import { Alert, Badge, Button, Modal, SelectInput, TextArea, TextInput, cx } from "../../components/ui";
@@ -7,7 +9,8 @@ import { useCurrentUser } from "../../hooks/useAuth";
 import { STEPS, useAgreement, useAgreementAction } from "../../hooks/useAgreement";
 import type { Agreement } from "../../hooks/useAgreement";
 import { inr } from "../../hooks/useLedger";
-import { errorMessage, formatDateTime } from "../../lib/api";
+import { api, errorMessage, formatDateTime } from "../../lib/api";
+import { RefundFigures } from "./CancellationTab";
 import { useAgreementDoc } from "../../hooks/useAgreementDoc";
 import { AgreementWordDoc } from "./AgreementWordDoc";
 
@@ -90,6 +93,27 @@ function RegistrationDetails({ a, caseId, canEdit }: { a: Agreement; caseId: num
   );
 }
 
+const CANCEL_STATUS: Record<string, string> = { requested: "requested", reviewed: "reviewed", settlement_proposed: "settlement calculated",
+  approved: "approved", communicated: "letter sent", closed: "closed" };
+
+/** Cancelling a registered agreement: the cancellation charge comes off what was received, the rest is refundable.
+ *  The cancellation itself runs in the Cancellation tab (review, settlement, approvals, refund). */
+function RegisteredCancellation({ caseId }: { caseId: number }) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const q = useQuery({ queryKey: ["cancellation", caseId], queryFn: async () => (await api.get<any>(`/post-sales/cases/${caseId}/cancellation`)).data });
+  if (!q.data?.position?.agreement_registered) return null;
+  const c = q.data.cancellation; const st = c?.settlement;
+  return (
+    <section aria-label="Cancel registered agreement" className="space-y-3 rounded-xl bg-white p-4 text-sm ring-1 ring-line">
+      <h3 className="font-semibold">Cancel registered agreement</h3>
+      <p className="text-muted">If this registered agreement is cancelled, the cancellation charge is deducted from the total received and the rest is refundable to the customer.</p>
+      <RefundFigures pos={q.data.position} />
+      {c ? <p>Cancellation {CANCEL_STATUS[c.status] ?? c.status.replace(/_/g, " ")}{st ? <> · refund in the settlement: <b>{inr(st.refund)}</b></> : null}. <Link to="?tab=cancellation" className="font-medium text-forest-800 underline">Open the cancellation</Link></p>
+        : q.data.can_request ? <Link to="?tab=cancellation" className="inline-flex min-h-10 items-center rounded-lg px-3 font-medium ring-1 ring-line hover:bg-forest-50">Start cancellation…</Link>
+        : <p className="text-xs text-muted">Post-sales records a cancellation request in the Cancellation tab.</p>}
+    </section>);
+}
+
 export function AgreementTab({ caseId }: { caseId: number }) {
   const wordDoc = useAgreementDoc(caseId);
   const q = useAgreement(caseId); const act = useAgreementAction(caseId); const toast = useToast(); const me = useCurrentUser();
@@ -156,6 +180,7 @@ export function AgreementTab({ caseId }: { caseId: number }) {
         {["execution_prep", "registered", "final_uploaded", "completed"].includes(a.status) && <Execution key={a.status} a={a} caseId={caseId} canEdit={!!can.prepare} />}
         {can.register && <Button onClick={() => setDlg("register")}>Record signing and registration</Button>}
         {a.registration_no && <p className="rounded-xl bg-white p-4 text-sm ring-1 ring-line">Executed {a.executed_on} · registered {a.registered_on} as <b>{a.registration_no}</b>{a.sro_office ? ` at ${a.sro_office}` : ""}.</p>}
+        {a.registered_on && <RegisteredCancellation caseId={caseId} />}
         {a.registration_no && <RegistrationDetails a={a} caseId={caseId} canEdit={["admin", "crm_manager", "legal"].includes(me.role)} />}
         {can.upload_final && <Button onClick={() => setDlg("final")}>Upload signed agreement</Button>}
         {a.final_document && <p className="text-sm">Signed agreement: <a href={a.final_document.url} target="_blank" rel="noopener" className="text-forest-800 underline">{a.final_document.doc_no}</a> in 03 Agreements &amp; Legal · {a.final_document.approval === "released" ? "released to the customer" : a.final_document.approval === "under_approval" ? "waiting for review in Documents, then release" : a.final_document.approval}</p>}

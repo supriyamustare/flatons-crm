@@ -79,6 +79,31 @@ describe("agreement tab", () => {
     expect(await within(panel).findByRole("button", { name: "Upload signed agreement" })).toBeInTheDocument();
   });
 
+  it("a registered agreement shows the refundable amount after the cancellation charge", async () => {
+    const pos = { received: 1_500_000, received_own: 1_500_000, loan_disbursed: 0, outstanding_demands: 0, open_tickets: [], unconfirmed_receipts: 0,
+      agreement_registered: true, registration_no: "HVL-1-777-2026", registered_on: "2026-11-18", cancellation_charge: 300_000, refundable: 1_200_000 };
+    mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/agreement": { ...none, conditions: [],
+      agreement: ag({ status: "registered", registration_no: "HVL-1-777-2026", executed_on: "2026-11-18", registered_on: "2026-11-18" }), can: {} },
+      "/post-sales/cases/4/cancellation": { cancellation: null, reasons: {}, history: [], position: pos, can_request: true } } });
+    renderApp("/post-sales/4");
+    const panel = await openTab();
+    const sec = await within(panel).findByRole("region", { name: "Cancel registered agreement" });
+    const figs = within(sec).getByLabelText("Refund on cancelling the registered agreement");
+    expect(figs).toHaveTextContent("Total received₹ 15,00,000");
+    expect(figs).toHaveTextContent("Less: cancellation charge(₹ 3,00,000)");
+    expect(figs).toHaveTextContent("Refundable amount₹ 12,00,000");
+    await userEvent.click(within(sec).getByRole("link", { name: "Start cancellation…" }));
+    expect(await screen.findByRole("tabpanel", { name: "Cancellation" })).toBeInTheDocument();
+  });
+
+  it("no cancellation section before the agreement is registered", async () => {
+    mockApi(makeUser("postsales_exec"), { get: { "/post-sales/cases/4": kase, "/post-sales/cases/4/agreement": { ...none, conditions: [],
+      agreement: ag({ status: "execution_prep" }), can: {} } } });
+    renderApp("/post-sales/4");
+    const panel = await openTab();
+    expect(within(panel).queryByRole("region", { name: "Cancel registered agreement" })).not.toBeInTheDocument();
+  });
+
   it("the draft page is marked DRAFT and highlights placeholder clauses", async () => {
     mockApi(makeUser("legal"), { get: { "/post-sales/cases/4/agreement": { ...none, conditions: [], agreement: ag({}), can: {} } } });
     renderApp("/agreement-draft/4");
