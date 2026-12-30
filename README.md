@@ -1302,3 +1302,9 @@ Agreement tab › "Cancel registered agreement" (once the agreement is registere
 interest receipts), less the cancellation charge (Cost sheet settings › "Cancellation charge, registered agreement",
 Rs 3,00,000 by default), = refundable amount. "Start cancellation…" opens the Cancellation tab; its settlement step
 deducts the charge automatically ("Cancellation charge (registered agreement)"), on top of any other deductions.
+
+### Cancellation: the finance approval is enough (30 Dec 2026)
+Manager's instruction: the finance approver checks the settlement and that approves the cancellation; no separate
+management approval. Whoever prepared the settlement still can't approve it. Migration c4e8a2b6d1f3 moves settlements
+already checked by finance to Approved. Refund: Finance records the account and the payment; the finance approver
+verifies the account and reconciles the payment.

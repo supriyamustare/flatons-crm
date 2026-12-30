@@ -61,9 +61,11 @@ describe("cancellation", () => {
       "/post-sales/cases/4/documents": { documents: [] } } });
     renderApp("/post-sales/4?tab=cancellation");
     const set = await screen.findByRole("region", { name: "Settlement" });
-    expect(within(set).getByRole("button", { name: "Approve (finance check)" })).toBeInTheDocument();
+    expect(within(set).getByRole("button", { name: "Approve (finance)" })).toBeInTheDocument();
     expect(within(set).queryByRole("button", { name: "Approve (management)" })).not.toBeInTheDocument();
     expect(set).toHaveTextContent("Clause 12.2: 10% of amount paid");
+    expect(set).toHaveTextContent("Finance approval: waiting");
+    expect(set).not.toHaveTextContent("Management approval");  // the finance approval is enough (30 Dec 2026)
   });
 
   it("the letter shows the settlement and is marked draft before approval", async () => {

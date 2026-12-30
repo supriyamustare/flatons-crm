@@ -101,9 +101,9 @@ export function CancellationTab({ caseId }: { caseId: number }) {
             <tr className="border-t border-line font-semibold"><th scope="row" className="py-1 text-left">{st.balance_due_from_customer > 0 ? "Payable by the customer" : "Refund"}</th>
               <td className="text-right tabular-nums">{inr(st.balance_due_from_customer > 0 ? st.balance_due_from_customer : st.refund)}</td></tr></tbody></table>
           <p className="mt-1 text-xs text-muted">Prepared by {st.prepared_by}, {formatDateTime(st.at)}{st.note ? `: ${st.note}` : ""}</p>
-          <ul className="mt-2 space-y-1 text-xs">{(["finance", "management"] as const).map((k) => <li key={k}>{k === "finance" ? "Finance check" : "Management approval"}: {appr[k] ? <b>{appr[k].by_name}, {formatDateTime(appr[k].at)}</b> : "waiting"}</li>)}</ul>
+          <ul className="mt-2 space-y-1 text-xs">{(["finance", "management"] as const).filter((k) => k === "finance" || appr[k]).map((k) => <li key={k}>{k === "finance" ? "Finance approval" : "Management approval"}: {appr[k] ? <b>{appr[k].by_name}, {formatDateTime(appr[k].at)}</b> : "waiting"}</li>)}</ul>
           <div className="mt-2 flex flex-wrap gap-2">
-            {can.approve_finance && <Button onClick={() => go("/approve/finance", {}, "Settlement checked")}>Approve (finance check)</Button>}
+            {can.approve_finance && <Button onClick={() => go("/approve/finance", {}, "Cancellation approved")}>Approve (finance)</Button>}
             {can.approve_management && <Button onClick={() => go("/approve/management", {}, "Cancellation approved")}>Approve (management)</Button>}
             {can.reject && <Button variant="ghost" onClick={() => open("reject", { reason: "" })}>Reject</Button>}
           </div></> : <p className="mt-1 text-xs text-muted">{c.status === "requested" ? "Calculated by finance after the legal and commercial reviews." : "Not yet calculated."}</p>}

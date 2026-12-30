@@ -253,11 +253,7 @@ def _out(c: Cancellation | None, user: User, pos: dict, history: list[dict]) -> 
         and "finance" not in approvals
         and r in (Role.admin, Role.finance_approver)
         and prepared_by != user.id,
-        "approve_management": s == "settlement_proposed"
-        and "management" not in approvals
-        and r in (Role.admin, Role.management)
-        and prepared_by != user.id
-        and approvals.get("finance", {}).get("by") != user.id,
+        "approve_management": False,  # not needed: the finance approval approves (30 Dec 2026)
         "reject": s == "settlement_proposed"
         and r in (Role.admin, Role.finance_approver, Role.management),
         "communicate": s == "approved" and r in (Role.admin, Role.crm_manager, Role.postsales_exec),
@@ -560,7 +556,8 @@ async def approve(
     user: Viewer,
     db: DbSession,
 ) -> dict:
-    """Step 6: a finance approver checks the calculation; management approves. Neither may have prepared it."""
+    """Step 6: the finance approver checks the settlement, which approves the cancellation (manager's
+    instruction, 30 Dec 2026: no separate management approval). Whoever prepared it can't approve it."""
     _who(
         user.role
         in (
@@ -591,7 +588,7 @@ async def approve(
         *(c.approvals or []),
         {"kind": kind, **_stamp(user, (body.note or "").strip() or None)},
     ]
-    if {a["kind"] for a in c.approvals} >= {"finance", "management"}:
+    if "finance" in {a["kind"] for a in c.approvals}:  # the finance approval is enough
         c.status = "approved"
     _log(db, case, user, f"cancellation_{kind}_approved", c, request)
     return await _done(db, case, user)

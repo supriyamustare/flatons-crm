@@ -110,15 +110,15 @@ async def test_the_full_controlled_workflow(login_as, db, case):
     assert (
         await fin.post(f"/api/post-sales/cases/{case}/cancellation/approve/finance", json={})
     ).status_code == 403  # preparer / wrong role
-    await chk.post(
-        f"/api/post-sales/cases/{case}/cancellation/approve/finance",
-        json={"note": "Matches receipts"},
-    )
-    mgmt, _ = await login_as(Role.management)
+    # the finance approver's approval approves the cancellation (30 Dec 2026: no management step)
     s = (
-        await mgmt.post(f"/api/post-sales/cases/{case}/cancellation/approve/management", json={})
+        await chk.post(
+            f"/api/post-sales/cases/{case}/cancellation/approve/finance",
+            json={"note": "Matches receipts"},
+        )
     ).json()
     assert s["cancellation"]["status"] == "approved"
+    assert s["cancellation"]["can"]["approve_management"] is False
     await pse.post(
         f"/api/post-sales/cases/{case}/cancellation/communicated",
         json={"on": TODAY.isoformat(), "via": "email"},
@@ -180,18 +180,24 @@ async def test_the_full_controlled_workflow(login_as, db, case):
     assert s["cancellation"]["status"] == "closed"
 
 
-async def test_the_two_approvals_are_different_people(login_as, case):
+async def test_the_finance_approval_alone_approves(login_as, case):
+    """Manager's instruction (30 Dec 2026): the finance approver (e.g. Faizi sir) approves the
+    cancellation and proceeds with the refund; there's no separate management approval."""
     await approved_ledger(login_as, case)
     await reviewed(login_as, case)
-    admin, _ = await login_as(Role.admin)
     chk, _ = await login_as(Role.finance_approver)
     rid = (await chk.get(f"/api/post-sales/cases/{case}/receipts")).json()["receipts"][0]["id"]
     await chk.post(f"/api/post-sales/cases/{case}/receipts/{rid}/confirm")
     fin, _ = await login_as(Role.finance)
     await fin.put(f"/api/post-sales/cases/{case}/cancellation/settlement", json={"deductions": []})
-    await admin.post(f"/api/post-sales/cases/{case}/cancellation/approve/finance", json={})
-    r = await admin.post(f"/api/post-sales/cases/{case}/cancellation/approve/management", json={})
-    assert r.status_code == 403 and "different people" in r.text
+    s = (
+        await chk.post(f"/api/post-sales/cases/{case}/cancellation/approve/finance", json={})
+    ).json()
+    c = s["cancellation"]
+    assert c["status"] == "approved" and [a["kind"] for a in c["approvals"]] == ["finance"]
+    mgmt, _ = await login_as(Role.management)
+    r = await mgmt.post(f"/api/post-sales/cases/{case}/cancellation/approve/management", json={})
+    assert r.status_code == 422  # nothing left to approve
 
 
 async def test_deductions_above_receipts_mean_nothing_to_refund(login_as, case):
@@ -215,8 +221,6 @@ async def test_deductions_above_receipts_mean_nothing_to_refund(login_as, case):
     ).json()["cancellation"]["settlement"]
     assert s["refund"] == 0 and s["balance_due_from_customer"] == 50_000
     await chk.post(f"/api/post-sales/cases/{case}/cancellation/approve/finance", json={})
-    mgmt, _ = await login_as(Role.management)
-    await mgmt.post(f"/api/post-sales/cases/{case}/cancellation/approve/management", json={})
     r = await fin.put(
         f"/api/post-sales/cases/{case}/cancellation/refund-bank",
         json={
@@ -372,3 +376,41 @@ async def test_the_cancellation_charge_is_a_project_setting(login_as, db, case):
     pos = (await st(fin, case))["position"]
     assert pos["cancellation_charge"] == 250_000
     assert pos["refundable"] == max(0, pos["received"] - 250_000)
+
+
+async def test_settlements_already_checked_by_finance_move_on_to_approved(login_as, db, case):
+    import importlib.util
+    from pathlib import Path
+
+    from sqlalchemy import text
+
+    from app.models.cancellation import Cancellation
+
+    await approved_ledger(login_as, case)
+    await reviewed(login_as, case)
+    chk, _ = await login_as(Role.finance_approver)
+    rid = (await chk.get(f"/api/post-sales/cases/{case}/receipts")).json()["receipts"][0]["id"]
+    await chk.post(f"/api/post-sales/cases/{case}/receipts/{rid}/confirm")
+    fin, _ = await login_as(Role.finance)
+    await fin.put(f"/api/post-sales/cases/{case}/cancellation/settlement", json={"deductions": []})
+    # as it stood before: finance checked, waiting for management
+    c = await db.scalar(select(Cancellation).where(Cancellation.case_id == case))
+    c.status, c.approvals = (
+        "settlement_proposed",
+        [{"kind": "finance", "by": 1, "by_name": "Faizi"}],
+    )
+    await db.commit()
+    path = next(
+        Path(__file__).parent.parent.joinpath("alembic", "versions").glob("*c4e8a2b6d1f3*.py")
+    )
+    spec = importlib.util.spec_from_file_location("finance_only", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    sql = m.upgrade.__code__.co_consts
+    stmt = next(x for x in sql if isinstance(x, str) and "UPDATE cancellations" in x)
+    await db.execute(text(stmt))
+    await db.commit()
+    db.expire_all()
+    assert (await db.scalar(select(Cancellation).where(Cancellation.case_id == case))).status == (
+        "approved"
+    )
