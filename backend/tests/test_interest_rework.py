@@ -790,3 +790,47 @@ async def test_a_letter_revised_after_a_part_payment_keeps_its_interest(login_as
     assert abs(row["interest_today"] - b["payable"]) <= 1
     total = await demand_interest.for_case(db, c, ledger, TODAY)
     assert abs(total["payable"] - b["payable"]) < 1
+
+
+async def test_dmd_00065_counts_from_the_letter_it_directly_replaced(login_as, db, case):
+    """Harsh: DMD-00058 (due 17-12) -> DMD-00063 (part payment; due 24-12) -> DMD-00065 (part payment
+    on 30-12). DMD-00065 counts from DMD-00063's due date, not DMD-00058's (manager: Rs 1,939 on 31-12)."""
+    from datetime import UTC, datetime
+
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did = d.id
+    db.expire_all()
+    first = await db.get(Demand, did)
+    first.due_date = TODAY - timedelta(days=13)
+
+    def letter(due, supersedes, version, status):
+        return Demand(
+            case_id=case,
+            stage_seq=first.stage_seq,
+            stage_name=first.stage_name,
+            stage_amount=1,
+            previous_dues=0,
+            total_due=1,
+            demanded_on=TODAY,
+            due_date=due,
+            status=status,
+            issued_at=datetime.now(UTC),
+            supersedes_id=supersedes,
+            version=version,
+            revised_for="part_payment",
+            covers=first.covers,
+            cancel_reason="Revised after a part payment"
+            if status == DemandStatus.cancelled
+            else None,
+            cancelled_at=datetime.now(UTC) if status == DemandStatus.cancelled else None,
+        )
+
+    first.status, first.cancelled_at = DemandStatus.cancelled, datetime.now(UTC)
+    first.cancel_reason = "Revised after a part payment"
+    second = letter(TODAY - timedelta(days=6), did, 2, DemandStatus.cancelled)
+    db.add(second)
+    await db.flush()
+    third = letter(TODAY + timedelta(days=1), second.id, 3, DemandStatus.issued)
+    db.add(third)
+    await db.commit()
+    assert await demand_interest.counts_from(db, third) == TODAY - timedelta(days=6)

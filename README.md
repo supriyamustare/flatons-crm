@@ -1278,7 +1278,8 @@ customer's total counts each unpaid slab once, from the first letter that asked 
 
 ### A letter revised after a part payment keeps its interest (30 Dec 2026)
 Manager's working (DMD-00065): after a part payment the revised letter counted from its own new due date and showed
-0. Now a letter revised after a part payment counts from the due date of the letter it replaced (and so on back):
+0. Now a letter revised after a part payment counts from the due date of the letter it directly replaced
+(Harsh: DMD-00065 from DMD-00063's 24-12; on 31-12 -> Rs 1,939 + Rs 29 on GST, the manager's working):
 the interest built up on the full amount until the payment stays, and interest on what is left keeps adding up day
 by day. A corrected letter (wrong address etc.) still counts from its own due date. (demand_interest.counts_from)
 

@@ -231,20 +231,18 @@ async def for_demand(db, case: PostSalesCase, ledger: Ledger, d, as_of: date) ->
 
 async def counts_from(db, d) -> date:
     """The date a sent letter's interest counts from: the due date printed on it -- or, for a letter
-    revised after a part payment, the due date of the letter it replaced (and so on back), so the
-    interest built up before the payment is kept and the rest keeps adding up day by day (manager,
-    30 Dec 2026: DMD-00065 showed 0 after its part payment). A corrected letter counts from its own."""
+    revised after a part payment, the due date of the letter it directly replaced, so the interest that
+    letter showed until the payment stays and interest on what is left is added day by day. Manager's
+    working (30 Dec 2026, Harsh): DMD-00065 replaced DMD-00063 (due 24-12) after a payment on 30-12:
+    on 31-12, 9,89,250 x 10.85% / 365 x 6 + 5,88,750 x 1 day = Rs 1,939; GST 9,000 x 6 + 4,500 x 1 at
+    18% = Rs 29. A corrected letter counts from its own due date."""
     from app.models.demand import Demand
 
-    start, x, seen = d.due_date, d, set()
-    while (
-        getattr(x, "revised_for", None) == "part_payment" and x.supersedes_id and x.id not in seen
-    ):
-        seen.add(x.id)
-        x = await db.get(Demand, x.supersedes_id)
-        if x is None or x.issued_at is None or not x.due_date:
-            break
-        start = min(start, x.due_date)
+    start = d.due_date
+    if getattr(d, "revised_for", None) == "part_payment" and d.supersedes_id:
+        x = await db.get(Demand, d.supersedes_id)
+        if x is not None and x.issued_at is not None and x.due_date:
+            start = min(start, x.due_date)
     return start
 
 
