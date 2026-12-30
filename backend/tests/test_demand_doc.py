@@ -468,8 +468,8 @@ async def test_interest_counts_from_the_due_date_printed_on_the_sent_letter(logi
     from tests.test_interest_rework import expected, letter_unpaid
 
     want = expected(
-        *await letter_unpaid(db, case, did), 8
-    )  # all unpaid on it, from its demand date
+        *await letter_unpaid(db, case, did), 7
+    )  # all unpaid on it, from the due date printed on it
     assert abs(row["interest_today"] - want) <= 1
 
 

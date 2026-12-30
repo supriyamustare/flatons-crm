@@ -293,13 +293,17 @@ async def for_demand(db, case: PostSalesCase, ledger: Ledger, d, as_of: date) ->
     own = set(stages_of(d))
     if d.issued_at is not None and d.due_date:
         on_letter = letter_stages(ledger, d, as_of)
-        since = await _counts_from(db, case, d, on_letter, as_of)
-        b = await block(db, case, ledger, max(own), as_of, on_letter, d.due_date, None, since)
-        return await _add_carried(db, case, ledger, d, on_letter, as_of, b, since)
+        # from the due date printed on the letter, day by day on what was unpaid each day (a part
+        # payment reduces it from that day) -- back to this on 30 Dec 2026 (the demand-date rule of
+        # 24 Dec is withdrawn)
+        b = await block(db, case, ledger, max(own), as_of, on_letter, d.due_date, None, None)
+        return await _add_carried(db, case, ledger, d, on_letter, as_of, b, d.due_date)
     return await block(db, case, ledger, max(own), as_of, own)
 
 
-async def carried_before(db, case: PostSalesCase, ledger: Ledger, d, on_letter: set[int]) -> dict:
+async def carried_before(
+    db, case: PostSalesCase, ledger: Ledger, d, on_letter: set[int], as_of: date | None = None
+) -> dict:
     """Interest built up under the previous sent letter (e.g. the one this replaced after a part
     payment) on the amounts this letter carries, up to the day before this letter's demand date --
     what that letter showed then (manager's working, DMD-00063 / Harsh: DMD-00058's Rs 24,75,000 from
@@ -329,8 +333,11 @@ async def carried_before(db, case: PostSalesCase, ledger: Ledger, d, on_letter: 
     if not earlier:
         return none
     x = max(earlier, key=lambda x: (demand_date(x), x.id))  # the letter before this one
-    x_on, end = demand_date(x), on - timedelta(days=1)
-    if x.due_date > end:  # its due date hadn't passed: nothing built up on it
+    # from that letter's due date to this letter's due date (where this one's own count starts)
+    x_on, end = demand_date(x), d.due_date
+    if as_of is not None and end and as_of < end:
+        end = as_of  # never past today
+    if not end or x.due_date >= end:  # nothing built up on it before this letter took over
         return none
     project = await db.get(Project, case.booking.project_id)
     base, margin, gst_pct = rates(project)
@@ -344,33 +351,28 @@ async def carried_before(db, case: PostSalesCase, ledger: Ledger, d, on_letter: 
             )
         )
     )
-    pays = stage_payments(receipts, end)
+    pays = stage_payments(receipts, end - timedelta(days=1))
     own_i = gst_i = 0.0
     for i in ledger.schedule:
         if i.seq not in on_letter or i.seq not in letter_stages(ledger, x, x_on):
             continue
         cu, gu = i.amount, i.gst
-        frm = x_on
+        frm = x.due_date
         for when, _, amt, is_gst in pays.get(i.seq, []):
-            if when < x_on:  # paid before that letter: only reduces what is unpaid
-                c, g = apply(i.amount, i.gst, cu, gu, amt, is_gst)
-                cu, gu = cu - c, gu - g
-                continue
-            to = when - timedelta(days=1)  # the payment's day is not charged
-            if to > frm:
-                own_i += simple(cu, own_pct, (to - frm).days)
-                gst_i += simple(gu, gst_pct, (to - frm).days)
+            if when > frm:  # interest on what was unpaid until the payment
+                own_i += simple(cu, own_pct, (when - frm).days)
+                gst_i += simple(gu, gst_pct, (when - frm).days)
+                frm = when
             c, g = apply(i.amount, i.gst, cu, gu, amt, is_gst)
             cu, gu = cu - c, gu - g
-            frm = max(frm, when + timedelta(days=1))  # what is left counts from the next day
         if end > frm:
             own_i += simple(cu, own_pct, (end - frm).days)
             gst_i += simple(gu, gst_pct, (end - frm).days)
     own_i, gst_i = round(own_i, 2), round(gst_i, 2)
     # the previous letter's own carried interest, and interest on it, come along
-    prev = await carried_before(db, case, ledger, x, letter_stages(ledger, x, x_on))
+    prev = await carried_before(db, case, ledger, x, letter_stages(ledger, x, x_on), end)
     if prev["gross"] > 0:
-        days = (end - x_on).days if end > x.due_date else 0
+        days = (end - x.due_date).days if end > x.due_date else 0
         extra = simple(prev["gross"], own_pct, days)
         own_i = round(own_i + prev["own"] + extra, 2)
         gst_i = round(gst_i + prev["gst"], 2)
@@ -380,7 +382,7 @@ async def carried_before(db, case: PostSalesCase, ledger: Ledger, d, on_letter: 
         "gst": gst_i,
         "gst_on": gst_on,
         "gross": round(own_i + gst_i + gst_on, 2),
-        "since": prev["since"] or x_on,
+        "since": prev["since"] or x.due_date,
     }
 
 
@@ -390,10 +392,10 @@ async def _add_carried(
     """Add to a sent letter's interest what was carried from earlier letters, and -- once its due
     date has passed -- interest on that carried amount at the agreement-value rate (interest on
     interest), from its demand date. Interest receipts are taken off once, from the total."""
-    c = await carried_before(db, case, ledger, d, on_letter)
+    c = await carried_before(db, case, ledger, d, on_letter, as_of)
     if c["gross"] <= 0:
         return b
-    on = since or demand_date(d)  # the letter's own count: demand date, or after a part payment
+    on = since or d.due_date  # the letter's own count: from its due date
     days = (as_of - on).days if as_of > d.due_date else 0
     compound = round(simple(c["gross"], b["own_rate"], days), 2) if days > 0 else 0.0
     tax = b["gst_on_interest_rate"]
@@ -434,30 +436,6 @@ async def _add_carried(
         "gst_on_interest": round(payable - total, 2),
         "payable": payable,
     }
-
-
-async def _counts_from(db, case: PostSalesCase, d, on_letter: set[int], as_of: date) -> date:
-    """When a sent letter's own interest starts: its demand date, or -- if anything on it was part
-    paid on or after that date -- the day after the last such payment, for the whole letter
-    (manager's working: DMD-00063 part paid 23-12, so 1 day late on 25-12)."""
-    from datetime import timedelta
-
-    on = demand_date(d)
-    receipts = await db.scalars(
-        select(Receipt).where(
-            Receipt.case_id == case.id,
-            Receipt.source != FundSource.interest,
-            Receipt.status == ReceiptStatus.confirmed,
-        )
-    )
-    paid = [
-        when
-        for seq, ps in stage_payments(list(receipts), as_of).items()
-        if seq in on_letter
-        for when, *_ in ps
-        if on <= when <= as_of
-    ]
-    return max(paid) + timedelta(days=1) if paid else on
 
 
 def demand_date(d) -> date | None:

@@ -1270,32 +1270,20 @@ interest = everything unpaid on its letter (its slabs and earlier dues), from th
 (demand_interest.for_demand / letter_stages). A customer's total (Centralize, Receipts) counts each unpaid slab once,
 from the first letter that asked for it (for_case). Centralize › Interest letters updates every letter with interest.
 
-### Interest counts from the demand date once the due date has passed (24 Dec 2026)
-Manager's working: interest is calculated from the date the demand was generated (the "Demand date" on the card, the
-day it was sent), but only shows once the letter's due date has passed; nothing on what was paid by the due date
-(demand_interest.stage_interest count_from / demand_date).
-After a part payment, interest on what is left starts the next day (a part payment made by the due date restarts
-the count from the day after it; one made after the due date already did).
-
-### Demand date and part payments (24 Dec 2026)
-Manager's working: a sent demand's interest counts from its demand date (the day it was sent) and shows only once its
-due date has passed. If it was part paid on or after the demand date, interest on what is left starts the day after
-the last such payment (DMD-00057: part paid 16-12, Rs 48,000 left, 22-12 -> 5 days -> Rs 71.34). Payments before the
-demand date only reduce what is unpaid. (demand_interest._from_demand_date)
-
-### Interest carried into the next letter (28 Dec 2026)
-Manager's working (Harsh, DMD-00063): interest already built up on a letter's unpaid amounts under earlier letters
-(including one it replaced) is carried into it, up to its demand date (demand_interest.carried_before), and once its
-due date passes, each day adds interest on the unpaid amounts and on the carried interest too, at 10.85%
-(4,414.30 + 1 day on 9,89,250 = 294.06 -> 4,708, plus the GST lines). A customer's total is their latest letter's.
-Carried interest is worked out day by day from the earlier letter's demand date (once its due date had passed) to
-the new letter's: a part payment reduces what is unpaid from that day, and what was built up before it is kept
-(DMD-00063 showed Rs 3,980 because the "next day" rule had wiped it).
-
-Carried interest = what the previous letter showed the day before this one (DMD-00058: Rs 24,75,000, 16-12 to 22-12 =
-6 days = Rs 4,414.30); a part payment's day isn't charged. After a part payment on anything on a letter, the whole
-letter's own interest (and interest on the carried amount) counts from the next day (DMD-00063: from 24-12, so on
-25-12: 4,414.30 + 294.06 = 4,708).
+### Interest counts from the due date again (30 Dec 2026)
+Manager's instruction: the demand-date rule of 24 Dec ("count from the demand date, restart the day after a part
+payment") is withdrawn; interest is back to the earlier method:
+- A sent letter's interest counts from the due date printed on it ("by DD-MM-YYYY") to today, on everything unpaid
+  on the letter (its slabs and earlier unpaid dues), at 10.85% on the agreement value and 18% on GST, plus 18% GST on
+  the interest.
+- A part payment during the delay: day by day -- interest on the full unpaid amount up to the payment, then on what
+  is left. Nothing restarts and nothing built up before the payment is dropped. Payments before the due date only
+  reduce what is unpaid.
+- Interest carried into the next letter (kept from 28 Dec): what built up under the earlier letter, from its due date
+  to the new letter's due date (day by day, as above), is carried into the new letter; after the new letter's due
+  date each day adds interest on the unpaid amounts and on the carried interest too.
+`interest_check DMD-000xx` / `--all` compares the straight formula with the CRM; a letter part paid during the delay
+shows EXPLAINED ("paid in part during the delay").
 
 ### Cancelling a registered agreement (29 Dec 2026)
 Agreement tab › "Cancel registered agreement" (once the agreement is registered): total received (confirmed, excluding

@@ -5,7 +5,7 @@
 
 --all works out each sent demand's interest a second way, straight from the formula: for everything
 unpaid on its letter (its slabs and earlier dues), (agreement value unpaid x 10.85% + GST unpaid
-x 18%) / 365 x days since the demand date (once the letter's due date has passed), plus 18% GST on
+x 18%) / 365 x days since the due date printed on the letter, plus 18% GST on
 that. Where a customer paid part of a slab during the delay, the CRM counts each day on what was
 unpaid that day, so the two differ and the reason is shown.
 
@@ -109,11 +109,6 @@ async def audit(db, as_of: date) -> list[dict]:
         b = await demand_interest.for_demand(db, case, ledger, d, as_of)
         crm = b["payable"]
         on_letter = demand_interest.letter_stages(ledger, d, as_of)  # its slabs + earlier dues
-        since = (
-            await demand_interest._counts_from(db, case, d, on_letter, as_of)
-            if d.issued_at is not None and d.due_date
-            else None
-        )
         receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
         pays = demand_interest.stage_payments(receipts, as_of)
         agreed = date.fromisoformat(b["agreement_on"]) if b["agreement_on"] else None
@@ -126,13 +121,11 @@ async def audit(db, as_of: date) -> list[dict]:
                 continue
             paid_av, paid_gst = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
             av, gst = i.amount - paid_av, i.gst - paid_gst
-            # once past the letter's due date: from the demand date, or -- after a part payment on
-            # anything on the letter -- from the day after it, for the whole letter
-            due = d.due_date or max(i.due_date, agreed)
-            start = since or demand_interest.demand_date(d) or due
-            if since and since != demand_interest.demand_date(d) and (av or gst):
-                reasons.add("part paid: the rest counts from the day after the payment")
-            days = max(0, (as_of - start).days) if as_of > due else 0
+            # from the due date printed on the letter to today, on what is unpaid now
+            start = d.due_date or max(i.due_date, agreed)
+            if any(dt > start for dt, *_ in pays.get(i.seq, [])):
+                reasons.add("paid in part during the delay (CRM counts each day's unpaid amount)")
+            days = max(0, (as_of - start).days)
             if av or gst:
                 days_shown.add(days)
             av_unpaid, gst_unpaid = av_unpaid + av, gst_unpaid + gst
@@ -141,9 +134,9 @@ async def audit(db, as_of: date) -> list[dict]:
             )
         formula = round(round(formula, 2) * (1 + b["gst_on_interest_rate"] / 100), 2)
         # interest carried from earlier letters, plus interest on it once past the due date
-        carried = await demand_interest.carried_before(db, case, ledger, d, on_letter)
+        carried = await demand_interest.carried_before(db, case, ledger, d, on_letter, as_of)
         if carried["gross"] > 0:
-            cdays = (as_of - demand_interest.demand_date(d)).days if as_of > d.due_date else 0
+            cdays = (as_of - d.due_date).days if as_of > d.due_date else 0
             on_it = demand_interest.simple(carried["gross"], b["own_rate"], max(cdays, 0))
             formula = round(
                 formula + carried["gross"] + on_it * (1 + b["gst_on_interest_rate"] / 100), 2

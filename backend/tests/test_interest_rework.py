@@ -405,7 +405,7 @@ async def test_a_corrected_letter_counts_from_its_own_due_date(login_as, db, cas
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     nd = await db.get(Demand, new["id"])
     carried = await demand_interest.carried_before(
-        db, c, ledger, nd, demand_interest.letter_stages(ledger, nd, TODAY)
+        db, c, ledger, nd, demand_interest.letter_stages(ledger, nd, TODAY), TODAY
     )
     assert carried["gross"] > 0
     assert after["interest_today"] == demand_interest.rupees(carried["gross"])
@@ -622,9 +622,10 @@ async def test_the_all_demands_check(login_as, db, case):
         for x in await interest_check.audit(db, mis.today())
         if x["demand"].startswith(f"DMD-{did:05d}")
     )
-    # the rest counts from the day after the payment: the CRM and the straight formula agree
-    assert r["result"] in ("MATCH", "EXPLAINED") and abs(r["crm"] - r["formula"]) < 1
-    assert "the rest counts from the day after the payment" in r["why"]
+    # the straight formula uses today's unpaid amount for all 5 days; the CRM charges the full amount
+    # until the payment, so the CRM is higher -- explained, not flagged
+    assert r["result"] == "EXPLAINED" and r["crm"] > r["formula"]
+    assert "paid in part during the delay" in r["why"]
     text = "\n".join(interest_check.audit_lines([r], mis.today()))
     assert f"DMD-{did:05d}" in text and "0 to check" in text
 
@@ -765,11 +766,9 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
     }  # the 1st Slab letter: everything unpaid on it, from its own date
 
 
-async def test_interest_counts_from_the_demand_date_once_the_due_date_has_passed(
-    login_as, db, case
-):
-    """Manager's working (24 Dec 2026): interest is counted from the date the demand was generated,
-    but only shows once its due date has passed; paid by the due date, there is none."""
+async def test_interest_counts_from_the_due_date_printed_on_the_letter(login_as, db, case):
+    """Back to the due-date method (30 Dec 2026; the demand-date rule of 24 Dec is withdrawn): days
+    count from the due date printed on the letter, not from the date it was made."""
     from datetime import UTC, datetime, time
     from types import SimpleNamespace
 
@@ -782,12 +781,11 @@ async def test_interest_counts_from_the_demand_date_once_the_due_date_has_passed
     dmd = SimpleNamespace(
         issued_at=sent, due_date=TODAY - timedelta(days=8), stage_seq=plinth.seq, covers=None
     )
-    assert demand_interest.demand_date(dmd) == TODAY - timedelta(days=9)
     b = await demand_interest.for_demand(db, c, ledger, dmd, TODAY)
     row = next(r for r in b["rows"] if r["seq"] == plinth.seq)
-    assert row["days"] == 9  # from the demand date, not the due date
-    assert row["own_interest"] == round(demand_interest.simple(4_00_000, 10.85, 9), 2)
-    # not yet past the due date: nothing shows
+    assert row["days"] == 8  # from the due date, not the demand date (9)
+    assert row["own_interest"] == round(demand_interest.simple(4_00_000, 10.85, 8), 2)
+    # not yet past the due date: nothing
     early = SimpleNamespace(
         issued_at=datetime.now(UTC),
         due_date=TODAY + timedelta(days=1),
@@ -795,54 +793,28 @@ async def test_interest_counts_from_the_demand_date_once_the_due_date_has_passed
         covers=None,
     )
     assert (await demand_interest.for_demand(db, c, ledger, early, TODAY))["rows"] == []
-    # paid in full by the due date: none
-    pays = [(dmd.due_date, None, 4_04_000, False)]
-    on_time = demand_interest.stage_interest(
-        SimpleNamespace(amount=4_00_000, gst=4_000, due_date=dmd.due_date),
-        pays,
-        TODAY,
-        10.85,
-        18,
-        None,
-        demand_interest.demand_date(dmd),
-    )
-    assert on_time is None or (on_time["own_interest"], on_time["gst_interest"]) == (0, 0)
 
 
-def test_after_a_part_payment_interest_on_the_rest_starts_the_next_day():
-    """Manager's working (24 Dec 2026): if a demand is part paid, interest on what is left starts the
-    day after the payment. DMD-00057: dated 16-12, part paid 16-12, Rs 48,000 left; on 22-12 that is
-    5 days (from 17-12): 48,000 x 10.85% / 365 x 5 = Rs 71.34."""
+def test_a_part_payment_during_the_delay_is_charged_day_by_day():
+    """The earlier method: until a part payment, interest on the full unpaid amount; from the payment
+    day, on what is left. Nothing restarts and nothing built up before the payment is dropped."""
     from types import SimpleNamespace
 
     sim = demand_interest.simple
-    demand_on, due = TODAY - timedelta(days=6), TODAY - timedelta(days=5)
+    due, paid_on = TODAY - timedelta(days=5), TODAY - timedelta(days=3)
     item = SimpleNamespace(seq=7, name="4th Slab", amount=2_10_000, gst=0, due_date=due)
-    paid_on_demand_date = demand_interest.stage_interest(
-        item, [(demand_on, None, 1_62_000, False)], TODAY, 10.85, 18, None, demand_on
-    )
-    assert paid_on_demand_date["days"] == 5 and paid_on_demand_date["own_unpaid"] == 48_000
-    assert paid_on_demand_date["own_interest"] == round(sim(48_000, 10.85, 5), 2) == 71.34
-
-    # part paid after the due date: only what is left, from the day after that payment
-    paid_on = TODAY - timedelta(days=3)
-    late = demand_interest.stage_interest(
-        item, [(paid_on, None, 1_05_000, False)], TODAY, 10.85, 18, None, demand_on
-    )
-    assert late["days"] == 2 and late["interest_from"] == (paid_on + timedelta(days=1)).isoformat()
-    assert late["own_interest"] == round(sim(1_05_000, 10.85, 2), 2)
-
-    # a payment before the demand date only reduces what is unpaid: days still from the demand date
+    r = demand_interest.stage_interest(item, [(paid_on, None, 1_05_000, False)], TODAY, 10.85, 18)
+    want = sim(2_10_000, 10.85, 2) + sim(1_05_000, 10.85, 3)  # 2 days full, 3 days on the rest
+    assert abs(r["own_interest"] - round(want, 2)) < 0.02
+    assert r["own_unpaid"] == 1_05_000
+    # paid before the due date: only reduces what is unpaid, days from the due date
     early = demand_interest.stage_interest(
-        item,
-        [(demand_on - timedelta(days=2), None, 1_05_000, False)],
-        TODAY,
-        10.85,
-        18,
-        None,
-        demand_on,
+        item, [(due - timedelta(days=2), None, 1_05_000, False)], TODAY, 10.85, 18
     )
-    assert early["days"] == 6 and early["own_unpaid"] == 1_05_000
+    assert early["days"] == 5 and early["own_interest"] == round(sim(1_05_000, 10.85, 5), 2)
+    # paid in full by the due date: none
+    on_time = demand_interest.stage_interest(item, [(due, None, 2_10_000, False)], TODAY, 10.85, 18)
+    assert on_time is None or on_time["own_interest"] == 0
 
 
 async def test_dmd_00063_carries_the_earlier_letters_interest(login_as, db, case):
@@ -894,8 +866,8 @@ async def test_dmd_00063_carries_the_earlier_letters_interest(login_as, db, case
     on_letter = demand_interest.letter_stages(ledger, new, TODAY)
     carried = await demand_interest.carried_before(db, c, ledger, new, on_letter)
     sim = demand_interest.simple
-    # the old letter's interest: 6 days (its demand date to the new one's) on all that was unpaid
-    av_old = round(sim(9_89_250, 10.85, 5), 2)  # to the day before the new letter
+    # the old letter's interest: its due date to the new letter's due date (5 days)
+    av_old = round(sim(9_89_250, 10.85, 5), 2)
     assert carried["own"] >= av_old and carried["gross"] > 0
     b = await demand_interest.for_demand(db, c, ledger, new, TODAY)
     row = next(r for r in b["rows"] if r.get("carried"))
@@ -962,19 +934,20 @@ async def test_interest_built_up_before_a_part_payment_is_carried_into_the_revis
         db, c, ledger, new, demand_interest.letter_stages(ledger, new, TODAY)
     )
     sim = demand_interest.simple
-    # Plinth on the old letter: all of it from its demand date to the payment, then half until the
-    # revised letter's date (other unpaid instalments on that letter are carried too)
-    # all of it until the day before the payment (the payment's day isn't charged)
-    plinth_av = sim(10_00_000, 10.85, (paid_on - old_on).days - 1)
+    # Plinth on the old letter: all of it from its due date to the payment, then half until the
+    # revised letter's due date (other unpaid instalments on that letter are carried too)
+    plinth_av = sim(10_00_000, 10.85, (paid_on - old_due).days) + sim(
+        5_00_000, 10.85, (new_on + timedelta(days=1) - paid_on).days
+    )
     assert carried["own"] >= round(plinth_av, 2) - 0.05
     assert carried["gross"] > round(plinth_av * 1.18, 2)  # not wiped by the part payment
 
 
 async def test_dmd_00063_harsh_matches_the_managers_working(login_as, db, case):
     """Harsh (case 12): DMD-00058 sent 16-12 (due 17-12) for Rs 24,75,000; RCT-00051 Rs 15,00,000 on
-    23-12 across Registration..3rd Slab (+ Rs 1,500 GST); DMD-00063 sent 23-12, due 24-12. On 25-12
-    (1 day late) the manager has 4,414.30 (24,75,000 x 10.85% / 365 x 6, 16-12 to 22-12) + 294.06
-    (9,89,250 for 1 day, from 24-12) = 4,708 on the agreement value."""
+    23-12 across Registration..3rd Slab (+ Rs 1,500 GST); DMD-00063 sent 23-12, due 24-12. Due-date
+    method (30 Dec 2026): carried = 24,75,000 for 6 days (17-12 to 23-12) + what was left for 1 day
+    (23-12 to 24-12); then DMD-00063's own count from 24-12."""
     from app.models.agreement import Agreement
 
     fin, chk = await approved_ledger(login_as, case)
@@ -1049,8 +1022,10 @@ async def test_dmd_00063_harsh_matches_the_managers_working(login_as, db, case):
     assert b["carried"] > 0
     unpaid = sum(r["own_unpaid"] for r in own)
     assert abs(unpaid - 9_89_250) < 2_000  # AV left after RCT-51 (its GST split aside)
-    assert {r["days"] for r in own} == {1} and carried["days"] == 1  # from 24-12, the day after
+    assert {r["days"] for r in own} == {1} and carried["days"] == 1  # from 24-12, its due date
     own_av = sum(r["own_interest"] for r in own)
     carried_av = carried["own_interest"] - carried["compound_interest"]
-    assert round(carried_av, 2) == 4_414.32  # 24,75,000 x 10.85% / 365 x 6
-    assert round(carried_av + own_av) in (4_708, 4_707, 4_709)  # the manager's 4,708
+    sim = demand_interest.simple
+    want = sim(24_75_000, 10.85, 6) + sim(unpaid, 10.85, 1)  # 17-12..23-12 full, then the rest
+    assert abs(carried_av - want) < 1
+    assert abs(own_av - sim(unpaid, 10.85, 1)) < 0.05
