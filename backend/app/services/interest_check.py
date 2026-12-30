@@ -109,12 +109,13 @@ async def audit(db, as_of: date) -> list[dict]:
         formula = 0.0
         reasons = set()
         days_shown = set()
+        since = await demand_interest.counts_from(db, d) if d.due_date else None
         for i in ledger.schedule:
             if i.seq not in on_letter or not (d.due_date or i.due_date) or agreed is None:
                 continue
             paid_av, paid_gst = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
             av, gst = i.amount - paid_av, i.gst - paid_gst
-            start = d.due_date or max(i.due_date, agreed)  # the letter's printed due date
+            start = since or max(i.due_date, agreed)  # printed due date (or the replaced letter's)
             days = max(0, (as_of - start).days)
             if av or gst:
                 days_shown.add(days)

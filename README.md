@@ -1276,6 +1276,12 @@ carried from earlier letters (28-29 Dec) are withdrawn. A sent letter's interest
 it to today, on everything still unpaid on the letter, day by day (a part payment reduces it from its date); a
 customer's total counts each unpaid slab once, from the first letter that asked for it.
 
+### A letter revised after a part payment keeps its interest (30 Dec 2026)
+Manager's working (DMD-00065): after a part payment the revised letter counted from its own new due date and showed
+0. Now a letter revised after a part payment counts from the due date of the letter it replaced (and so on back):
+the interest built up on the full amount until the payment stays, and interest on what is left keeps adding up day
+by day. A corrected letter (wrong address etc.) still counts from its own due date. (demand_interest.counts_from)
+
 ### Cancelling a registered agreement (29 Dec 2026)
 Agreement tab › "Cancel registered agreement" (once the agreement is registered): total received (confirmed, excluding
 interest receipts), less the cancellation charge (Cost sheet settings › "Cancellation charge, registered agreement",

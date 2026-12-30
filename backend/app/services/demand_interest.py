@@ -224,8 +224,28 @@ async def for_demand(db, case: PostSalesCase, ledger: Ledger, d, as_of: date) ->
     own = set(stages_of(d))
     if d.issued_at is not None and d.due_date:
         on_letter = letter_stages(ledger, d, as_of)
-        return await block(db, case, ledger, max(own), as_of, on_letter, d.due_date)
+        start = await counts_from(db, d)
+        return await block(db, case, ledger, max(own), as_of, on_letter, start)
     return await block(db, case, ledger, max(own), as_of, own)
+
+
+async def counts_from(db, d) -> date:
+    """The date a sent letter's interest counts from: the due date printed on it -- or, for a letter
+    revised after a part payment, the due date of the letter it replaced (and so on back), so the
+    interest built up before the payment is kept and the rest keeps adding up day by day (manager,
+    30 Dec 2026: DMD-00065 showed 0 after its part payment). A corrected letter counts from its own."""
+    from app.models.demand import Demand
+
+    start, x, seen = d.due_date, d, set()
+    while (
+        getattr(x, "revised_for", None) == "part_payment" and x.supersedes_id and x.id not in seen
+    ):
+        seen.add(x.id)
+        x = await db.get(Demand, x.supersedes_id)
+        if x is None or x.issued_at is None or not x.due_date:
+            break
+        start = min(start, x.due_date)
+    return start
 
 
 def payable(b: dict) -> float:
@@ -245,9 +265,10 @@ async def for_case(db, case: PostSalesCase, ledger: Ledger, as_of: date) -> dict
     ):
         if d.issued_at is None or not d.due_date:
             continue
+        on = await counts_from(db, d)
         for seq in letter_stages(ledger, d, as_of):
-            if seq not in first or d.due_date < first[seq]:
-                first[seq] = d.due_date
+            if seq not in first or on < first[seq]:
+                first[seq] = on
     parts = [await block(db, case, ledger, None, as_of, set(first), None, first)] if first else []
     receipts = await db.scalars(
         select(Receipt).where(

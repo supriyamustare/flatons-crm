@@ -732,3 +732,61 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
         plinth.seq: 3,
         slab.seq: 3,
     }  # the 1st Slab letter: everything unpaid on it, from its own date
+
+
+async def test_a_letter_revised_after_a_part_payment_keeps_its_interest(login_as, db, case):
+    """DMD-00065 (30 Dec 2026): a letter 5 days late is part paid 2 days ago and revised (new due
+    date tomorrow). The revised letter must not drop to 0: the interest built up on the full amount
+    until the payment stays, and interest on what is left keeps adding up day by day."""
+    from datetime import UTC, datetime
+
+    fin, chk, d = await issued_demand(login_as, db, case)
+    did, seq = d.id, d.stage_seq
+    await make_late(db, case, did, 5)
+    full_av, full_gst = await letter_unpaid(db, case, did)
+    await pay(fin, chk, case, 1_00_000, "UTR-PART", stage=seq, days_ago=2)
+    db.expire_all()
+    old = await db.get(Demand, did)
+    old_due = old.due_date
+    rest_av, rest_gst = await letter_unpaid(db, case, did)
+    assert 0 < rest_av < full_av
+    new = Demand(
+        case_id=case,
+        stage_seq=old.stage_seq,
+        stage_name=old.stage_name,
+        stage_amount=1,
+        previous_dues=0,
+        total_due=1,
+        demanded_on=TODAY,
+        due_date=TODAY + timedelta(days=1),  # the revised letter's own due date: not yet passed
+        status=DemandStatus.issued,
+        issued_at=datetime.now(UTC),
+        supersedes_id=did,
+        version=old.version + 1,
+        revised_for="part_payment",
+        covers=old.covers,
+    )
+    old.status, old.cancelled_at = DemandStatus.cancelled, datetime.now(UTC)
+    old.cancel_reason = "Revised after a part payment"
+    db.add(new)
+    await db.commit()
+    nid = new.id
+    db.expire_all()
+    c = await db.get(PostSalesCase, case)
+    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
+    nd = await db.get(Demand, nid)
+    assert await demand_interest.counts_from(db, nd) == old_due
+    b = await demand_interest.for_demand(db, c, ledger, nd, TODAY)
+    sim = demand_interest.simple
+    own = sim(full_av, 10.85, 3) + sim(rest_av, 10.85, 2)  # 3 days on all of it, 2 on the rest
+    gst = sim(full_gst, 18, 3) + sim(rest_gst, 18, 2)
+    assert abs(b["payable"] - round((own + gst) * 1.18, 2)) < 1
+    # tomorrow: one more day on what is left is added
+    nxt = await demand_interest.for_demand(db, c, ledger, nd, TODAY + timedelta(days=1))
+    assert abs(nxt["payable"] - b["payable"] - expected(rest_av, rest_gst, 1)) < 0.05
+    # the customer's total and the Demands tab agree
+    url = f"/api/post-sales/cases/{case}/demands"
+    row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == nid)
+    assert abs(row["interest_today"] - b["payable"]) <= 1
+    total = await demand_interest.for_case(db, c, ledger, TODAY)
+    assert abs(total["payable"] - b["payable"]) < 1
