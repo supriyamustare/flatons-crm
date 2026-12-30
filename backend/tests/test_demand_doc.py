@@ -19,7 +19,6 @@ from app.services import comms
 from app.services import demand_doc as svc
 from tests import test_ledger
 from tests.test_demands import BANK, LEGAL, approved_ledger, project_id, register_agreement, report
-from tests.test_interest_rework import sent_on
 from tests.test_ledger import TODAY
 
 case = test_ledger.case
@@ -290,7 +289,6 @@ async def test_a_sent_letter_can_be_updated_with_todays_interest_and_emailed(log
     d = await db.get(Demand, did)
     stage = next(i for i in ledger.schedule if i.seq == d.stage_seq)
     stage.due_date = d.due_date = TODAY - timedelta(days=5)  # the letter's due date too
-    d.issued_at = sent_on(d.due_date)  # and its demand date
     await db.commit()
     live = next(x for x in (await crm.get(url)).json()["demands"] if x["id"] == did)
     assert live["interest_today"] > 0
@@ -366,7 +364,6 @@ async def test_every_customers_letter_can_be_updated_with_todays_interest(
     d = await db.get(Demand, plinth_id)
     next(i for i in ledger.schedule if i.seq == d.stage_seq).due_date = TODAY - timedelta(days=5)
     d.due_date = TODAY - timedelta(days=5)  # the letter's due date
-    d.issued_at = sent_on(d.due_date)  # and its demand date
     p = await db.scalar(select(CustomerProfile).where(CustomerProfile.case_id == case))
     p.email = "anita@example.com"
     e = comms.EVENTS["demand_interest_update"]
@@ -384,25 +381,19 @@ async def test_every_customers_letter_can_be_updated_with_todays_interest(
     await db.commit()
     live = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == plinth_id)
     rows = (await fin.get("/api/collections/interest-letters")).json()["rows"]
-    slab_live = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == slab["id"])
-    # the 1st Slab letter isn't late, but it carries the Plinth letter's interest (28 Dec 2026)
-    assert [(r["demand_id"], r["interest"]) for r in rows] == [
-        (plinth_id, live["interest_today"]),
-        (slab["id"], slab_live["interest_today"]),
-    ]
-    assert 0 < slab_live["interest_today"] <= live["interest_today"]
+    assert [(r["demand_id"], r["interest"]) for r in rows] == [(plinth_id, live["interest_today"])]
     # staff start it; it runs in the background
     queued = []
     monkeypatch.setattr(tasks.interest_letters, "delay", lambda *a: queued.append(a))
     mgmt, _ = await login_as(Role.management)  # sees Centralize, doesn't send letters
     assert (await mgmt.post("/api/collections/interest-letters", json={})).status_code == 403
     r = await fin.post("/api/collections/interest-letters", json={"email": True})
-    assert r.status_code == 200 and r.json()["queued"] == 2
+    assert r.status_code == 200 and r.json()["queued"] == 1
     user_id, ids, email = queued[0]
-    assert ids == [plinth_id, slab["id"]] and email is True
+    assert ids == [plinth_id] and email is True  # 1st Slab isn't late: nothing to update
     # what the background job does
     done = await interest_letters.update(db, TODAY, user_id, ids, email)
-    assert (done["updated"], done["emailed"], done["failed"]) == (2, 2, [])
+    assert (done["updated"], done["emailed"], done["failed"]) == (1, 1, [])
     v = await db.scalar(
         select(DemandDoc).where(DemandDoc.demand_id == plinth_id).order_by(DemandDoc.version.desc())
     )
@@ -410,16 +401,16 @@ async def test_every_customers_letter_can_be_updated_with_todays_interest(
     t = " ".join(re.sub(r"<[^>]+>", " ", text_of(svc.path_of(v.file_path))).split())
     shown = t[t.find("Total Dues Towards Interest") :].split()[4]
     assert round(float(shown.replace(",", ""))) == live["interest_today"]
-    # the 1st Slab letter is updated too, with the interest carried from the Plinth letter
+    # the 1st Slab letter isn't updated: a demand carries only its own slabs' interest
     assert (
         await db.scalar(
             select(DemandDoc).where(
                 DemandDoc.demand_id == slab["id"], DemandDoc.source == "interest"
             )
         )
-        is not None
+        is None
     )
-    assert "2 letter(s) updated with today's interest, 2 emailed" == interest_letters.summary(
+    assert "1 letter(s) updated with today's interest, 1 emailed" == interest_letters.summary(
         done, True
     )
 
@@ -458,8 +449,6 @@ async def test_interest_counts_from_the_due_date_printed_on_the_sent_letter(logi
     assert r.status_code == 200, r.text
     db.expire_all()
     d = await db.get(Demand, did)
-    d.issued_at = sent_on(made_on)  # demand date: the day the letter was made
-    await db.commit()
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     assert d.due_date == printed
     assert next(i for i in ledger.schedule if i.seq == d.stage_seq).due_date == printed
@@ -467,9 +456,7 @@ async def test_interest_counts_from_the_due_date_printed_on_the_sent_letter(logi
     row = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == did)
     from tests.test_interest_rework import expected, letter_unpaid
 
-    want = expected(
-        *await letter_unpaid(db, case, did), 7
-    )  # all unpaid on it, from the due date printed on it
+    want = expected(*await letter_unpaid(db, case, did), 7)  # everything unpaid on it, 7 days
     assert abs(row["interest_today"] - want) <= 1
 
 

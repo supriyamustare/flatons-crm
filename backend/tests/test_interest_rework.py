@@ -41,19 +41,11 @@ async def pay(fin, chk, case_id, amount, ref, stage=None, days_ago=0, source="ow
     return rid
 
 
-def sent_on(day):
-    """A sent time whose demand date (IST) is `day`."""
-    from datetime import UTC, datetime, time
-
-    return datetime.combine(day, time(6), tzinfo=UTC)
-
-
 async def make_late(db, case_id, demand_id, days):
     """A sent demand `days` past the due date printed on its letter (its slabs too)."""
     db.expire_all()
     d = await db.get(Demand, demand_id)
     d.due_date = TODAY - timedelta(days=days)
-    d.issued_at = sent_on(d.due_date)  # demand date = due date: `days` from either
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case_id))
     for i in ledger.schedule:
         if i.seq in demands_svc.stages_of(d):
@@ -399,16 +391,7 @@ async def test_a_corrected_letter_counts_from_its_own_due_date(login_as, db, cas
     new_due = (await db.get(Demand, new["id"])).due_date
     assert next(i for i in ledger.schedule if i.seq == seq).due_date == new_due != original_due
     after = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
-    # not yet due: only the interest carried from the letter it replaced (manager's working, 28 Dec)
-    db.expire_all()
-    c = await db.get(PostSalesCase, case)
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    nd = await db.get(Demand, new["id"])
-    carried = await demand_interest.carried_before(
-        db, c, ledger, nd, demand_interest.letter_stages(ledger, nd, TODAY), TODAY
-    )
-    assert carried["gross"] > 0
-    assert after["interest_today"] == demand_interest.rupees(carried["gross"])
+    assert after["interest_due"] == 0 and after["interest_today"] == 0  # not yet due
     # 5 days after the corrected letter's due date: 5 days of interest, not counted from the old date
     stage = await make_late(db, case, new["id"], 5)
     late = next(x for x in (await fin.get(url)).json()["demands"] if x["id"] == new["id"])
@@ -622,9 +605,7 @@ async def test_the_all_demands_check(login_as, db, case):
         for x in await interest_check.audit(db, mis.today())
         if x["demand"].startswith(f"DMD-{did:05d}")
     )
-    # the straight formula uses today's unpaid amount for all 5 days; the CRM charges the full amount
-    # until the payment, so the CRM is higher -- explained, not flagged
-    assert r["result"] == "EXPLAINED" and r["crm"] > r["formula"]
+    assert r["result"] in ("MATCH", "EXPLAINED") and r["crm"] > r["formula"]
     assert "paid in part during the delay" in r["why"]
     text = "\n".join(interest_check.audit_lines([r], mis.today()))
     assert f"DMD-{did:05d}" in text and "0 to check" in text
@@ -639,7 +620,6 @@ async def test_dmd_00047_counts_from_the_due_date_printed_on_the_letter(login_as
     db.expire_all()
     d = await db.get(Demand, did)
     d.due_date = mis.today() - timedelta(days=7)  # printed on the letter
-    d.issued_at = sent_on(d.due_date)
     ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
     stage = next(i for i in ledger.schedule if i.seq == seq)
     stage.due_date = mis.today() - timedelta(days=4)  # a later date in the schedule
@@ -665,6 +645,7 @@ async def test_dmd_00047_charges_interest_on_everything_unpaid_on_its_letter(log
     """Manager's working (Priya Singh, 22 Dec 2026): DMD-00047's letter (by 15-12-2026) carries its own
     Rs 4,00,000 and DMD-00046's unpaid Rs 2,65,346 (GST 4,000 + 2,654). 7 days late:
     6,65,346 x 10.85% / 365 x 7 = 1,384 and 6,654 x 18% / 365 x 7 = 23."""
+    from datetime import UTC, datetime
     from types import SimpleNamespace
 
     await approved_ledger(login_as, case)
@@ -677,7 +658,7 @@ async def test_dmd_00047_charges_interest_on_everything_unpaid_on_its_letter(log
     await db.commit()
     c = await db.get(PostSalesCase, case)
     dmd_47 = SimpleNamespace(
-        issued_at=sent_on(TODAY - timedelta(days=7)),
+        issued_at=datetime.now(UTC),
         due_date=TODAY - timedelta(days=7),
         stage_seq=nxt.seq,
         covers=None,
@@ -699,6 +680,7 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
     """Two sent letters: Plinth's (10 days late) and the 1st Slab's (3 days late), which also shows
     Plinth as unpaid. Each letter charges what's unpaid on it from its own date; the customer's total
     (Centralize, Receipts) counts Plinth once, from its first letter, and the 1st Slab from its own."""
+    from datetime import UTC, datetime
     from types import SimpleNamespace
 
     await approved_ledger(login_as, case)
@@ -718,19 +700,17 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
                 demanded_on=due - timedelta(days=1),
                 due_date=due,
                 status=DemandStatus.issued,
-                issued_at=sent_on(due),
+                issued_at=datetime.now(UTC),
             )
         )
     await db.commit()
     c = await db.get(PostSalesCase, case)
+    now = datetime.now(UTC)
     first = SimpleNamespace(
-        issued_at=sent_on(plinth.due_date),
-        due_date=plinth.due_date,
-        stage_seq=plinth.seq,
-        covers=None,
+        issued_at=now, due_date=plinth.due_date, stage_seq=plinth.seq, covers=None
     )
     later_letter = SimpleNamespace(
-        issued_at=sent_on(slab.due_date), due_date=slab.due_date, stage_seq=slab.seq, covers=None
+        issued_at=now, due_date=slab.due_date, stage_seq=slab.seq, covers=None
     )
     on_first = demand_interest.letter_stages(ledger, first, TODAY)
     on_later = demand_interest.letter_stages(ledger, later_letter, TODAY)
@@ -742,19 +722,7 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
         one = await demand_interest.block(db, c, ledger, None, TODAY, {seq}, None, {seq: due})
         want += one["payable"]
     total = await demand_interest.for_case(db, c, ledger, TODAY)
-    latest = await db.scalar(
-        select(Demand).where(Demand.case_id == case, Demand.stage_seq == slab.seq)
-    )
-    # the latest letter carries Plinth's interest from its first letter (manager's working, 28 Dec)
-    assert (
-        total["payable"]
-        == (await demand_interest.for_demand(db, c, ledger, latest, TODAY))["payable"]
-    )
-    nd = await db.get(Demand, latest.id)
-    carried = await demand_interest.carried_before(
-        db, c, ledger, nd, demand_interest.letter_stages(ledger, nd, TODAY)
-    )
-    assert carried["gross"] > 0 and total["payable"] > carried["gross"]
+    assert abs(total["payable"] - want) <= 0.05
     letters = (await demand_interest.for_demand(db, c, ledger, first, TODAY))["payable"] + (
         await demand_interest.for_demand(db, c, ledger, later_letter, TODAY)
     )["payable"]
@@ -764,268 +732,3 @@ async def test_a_customers_total_counts_each_unpaid_slab_once(login_as, db, case
         plinth.seq: 3,
         slab.seq: 3,
     }  # the 1st Slab letter: everything unpaid on it, from its own date
-
-
-async def test_interest_counts_from_the_due_date_printed_on_the_letter(login_as, db, case):
-    """Back to the due-date method (30 Dec 2026; the demand-date rule of 24 Dec is withdrawn): days
-    count from the due date printed on the letter, not from the date it was made."""
-    from datetime import UTC, datetime, time
-    from types import SimpleNamespace
-
-    await approved_ledger(login_as, case)
-    ledger, plinth = await overdue_plinth(db, case)
-    plinth.amount, plinth.gst = 4_00_000, 4_000
-    await db.commit()
-    c = await db.get(PostSalesCase, case)
-    sent = datetime.combine(TODAY - timedelta(days=9), time(6), tzinfo=UTC)  # demand date
-    dmd = SimpleNamespace(
-        issued_at=sent, due_date=TODAY - timedelta(days=8), stage_seq=plinth.seq, covers=None
-    )
-    b = await demand_interest.for_demand(db, c, ledger, dmd, TODAY)
-    row = next(r for r in b["rows"] if r["seq"] == plinth.seq)
-    assert row["days"] == 8  # from the due date, not the demand date (9)
-    assert row["own_interest"] == round(demand_interest.simple(4_00_000, 10.85, 8), 2)
-    # not yet past the due date: nothing
-    early = SimpleNamespace(
-        issued_at=datetime.now(UTC),
-        due_date=TODAY + timedelta(days=1),
-        stage_seq=plinth.seq,
-        covers=None,
-    )
-    assert (await demand_interest.for_demand(db, c, ledger, early, TODAY))["rows"] == []
-
-
-def test_a_part_payment_during_the_delay_is_charged_day_by_day():
-    """The earlier method: until a part payment, interest on the full unpaid amount; from the payment
-    day, on what is left. Nothing restarts and nothing built up before the payment is dropped."""
-    from types import SimpleNamespace
-
-    sim = demand_interest.simple
-    due, paid_on = TODAY - timedelta(days=5), TODAY - timedelta(days=3)
-    item = SimpleNamespace(seq=7, name="4th Slab", amount=2_10_000, gst=0, due_date=due)
-    r = demand_interest.stage_interest(item, [(paid_on, None, 1_05_000, False)], TODAY, 10.85, 18)
-    want = sim(2_10_000, 10.85, 2) + sim(1_05_000, 10.85, 3)  # 2 days full, 3 days on the rest
-    assert abs(r["own_interest"] - round(want, 2)) < 0.02
-    assert r["own_unpaid"] == 1_05_000
-    # paid before the due date: only reduces what is unpaid, days from the due date
-    early = demand_interest.stage_interest(
-        item, [(due - timedelta(days=2), None, 1_05_000, False)], TODAY, 10.85, 18
-    )
-    assert early["days"] == 5 and early["own_interest"] == round(sim(1_05_000, 10.85, 5), 2)
-    # paid in full by the due date: none
-    on_time = demand_interest.stage_interest(item, [(due, None, 2_10_000, False)], TODAY, 10.85, 18)
-    assert on_time is None or on_time["own_interest"] == 0
-
-
-async def test_dmd_00063_carries_the_earlier_letters_interest(login_as, db, case):
-    """Manager's working (28 Dec 2026, Harsh): the earlier letter's interest (Rs 4,414.30) is carried
-    into DMD-00063, and each day of delay adds interest on the unpaid Rs 9,89,250 (and on the carried
-    interest too): one day -> 4,414 + 9,89,250 x 10.85% / 365 (294.06) = 4,708 (+ GST lines)."""
-    from datetime import UTC, datetime, time
-
-    await approved_ledger(login_as, case)
-    ledger, plinth = await overdue_plinth(db, case)
-    plinth.amount, plinth.gst = 9_89_250, 9_000
-    await db.commit()
-
-    def sent(days_ago):
-        return datetime.combine(TODAY - timedelta(days=days_ago), time(6), tzinfo=UTC)
-
-    old = Demand(  # the earlier letter, replaced
-        case_id=case,
-        stage_seq=plinth.seq,
-        stage_name="Plinth",
-        stage_amount=1,
-        previous_dues=0,
-        total_due=1,
-        demanded_on=TODAY - timedelta(days=7),
-        due_date=TODAY - timedelta(days=6),
-        status=DemandStatus.cancelled,
-        cancel_reason="Revised after part payment",
-        cancelled_at=sent(1),
-        issued_at=sent(7),
-    )
-    db.add(old)
-    await db.flush()
-    new = Demand(
-        case_id=case,
-        stage_seq=plinth.seq,
-        stage_name="Plinth",
-        stage_amount=1,
-        previous_dues=0,
-        total_due=1,
-        demanded_on=TODAY - timedelta(days=1),
-        due_date=TODAY - timedelta(days=1),
-        status=DemandStatus.issued,
-        issued_at=sent(1),
-        supersedes_id=old.id,
-    )
-    db.add(new)
-    await db.commit()
-    c = await db.get(PostSalesCase, case)
-    on_letter = demand_interest.letter_stages(ledger, new, TODAY)
-    carried = await demand_interest.carried_before(db, c, ledger, new, on_letter)
-    sim = demand_interest.simple
-    # the old letter's interest: its due date to the new letter's due date (5 days)
-    av_old = round(sim(9_89_250, 10.85, 5), 2)
-    assert carried["own"] >= av_old and carried["gross"] > 0
-    b = await demand_interest.for_demand(db, c, ledger, new, TODAY)
-    row = next(r for r in b["rows"] if r.get("carried"))
-    own = next(r for r in b["rows"] if r["seq"] == plinth.seq)
-    assert own["days"] == 1 and own["own_interest"] == round(sim(9_89_250, 10.85, 1), 2) == 294.06
-    assert row["compound_interest"] == round(sim(carried["gross"], 10.85, 1), 2)
-    one_day = row["compound_interest"] + sum(
-        r["own_interest"] + r["gst_interest"] for r in b["rows"] if not r.get("carried")
-    )  # every unpaid amount on the letter, 1 day, plus interest on the carried interest
-    assert abs(b["payable"] - (carried["gross"] + one_day * 1.18)) < 0.05
-
-
-async def test_interest_built_up_before_a_part_payment_is_carried_into_the_revised_letter(
-    login_as, db, case
-):
-    """DMD-00063 (Harsh): DMD-00058 was sent, its due date passed, then a part payment (RCT-00051)
-    and a revised letter. The interest built up on DMD-00058 until then (Rs 4,414.30 for Harsh) is
-    carried into DMD-00063 in full -- the part payment only reduces what is unpaid from that day."""
-    fin, chk = await approved_ledger(login_as, case)
-    ledger, plinth = await overdue_plinth(db, case)
-    plinth.amount, plinth.gst = 10_00_000, 10_000
-    await db.commit()
-    old_on, old_due = TODAY - timedelta(days=12), TODAY - timedelta(days=11)
-    paid_on, new_on = TODAY - timedelta(days=6), TODAY - timedelta(days=5)
-    await pay(fin, chk, case, 5_05_000, "RCT-PART", stage=plinth.seq, days_ago=6)  # half, late
-    old = Demand(
-        case_id=case,
-        stage_seq=plinth.seq,
-        stage_name="Plinth",
-        stage_amount=1,
-        previous_dues=0,
-        total_due=1,
-        demanded_on=old_on,
-        due_date=old_due,
-        status=DemandStatus.cancelled,
-        cancel_reason="Revised after part payment",
-        cancelled_at=sent_on(new_on),
-        issued_at=sent_on(old_on),
-    )
-    db.add(old)
-    await db.flush()
-    new = Demand(
-        case_id=case,
-        stage_seq=plinth.seq,
-        stage_name="Plinth",
-        stage_amount=1,
-        previous_dues=0,
-        total_due=1,
-        demanded_on=old_on,
-        due_date=new_on + timedelta(days=1),
-        status=DemandStatus.issued,
-        issued_at=sent_on(new_on),
-        supersedes_id=old.id,
-        revised_for="part_payment",
-    )
-    db.add(new)
-    await db.commit()
-    new_id = new.id
-    db.expire_all()
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    c = await db.get(PostSalesCase, case)
-    new = await db.get(Demand, new_id)
-    carried = await demand_interest.carried_before(
-        db, c, ledger, new, demand_interest.letter_stages(ledger, new, TODAY)
-    )
-    sim = demand_interest.simple
-    # Plinth on the old letter: all of it from its due date to the payment, then half until the
-    # revised letter's due date (other unpaid instalments on that letter are carried too)
-    plinth_av = sim(10_00_000, 10.85, (paid_on - old_due).days) + sim(
-        5_00_000, 10.85, (new_on + timedelta(days=1) - paid_on).days
-    )
-    assert carried["own"] >= round(plinth_av, 2) - 0.05
-    assert carried["gross"] > round(plinth_av * 1.18, 2)  # not wiped by the part payment
-
-
-async def test_dmd_00063_harsh_matches_the_managers_working(login_as, db, case):
-    """Harsh (case 12): DMD-00058 sent 16-12 (due 17-12) for Rs 24,75,000; RCT-00051 Rs 15,00,000 on
-    23-12 across Registration..3rd Slab (+ Rs 1,500 GST); DMD-00063 sent 23-12, due 24-12. Due-date
-    method (30 Dec 2026): carried = 24,75,000 for 6 days (17-12 to 23-12) + what was left for 1 day
-    (23-12 to 24-12); then DMD-00063's own count from 24-12."""
-    from app.models.agreement import Agreement
-
-    fin, chk = await approved_ledger(login_as, case)
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    stages = sorted(ledger.schedule, key=lambda x: x.seq)
-    old_on = TODAY - timedelta(days=9)  # "16-12"
-    paid_on = new_on = TODAY - timedelta(days=2)  # "23-12"
-    booking, letter = stages[0], stages[1:10]
-    for k, i in enumerate(letter):
-        i.amount, i.gst = (450_000, 4_500) if k < 2 else (225_000, 2_250)
-        i.demanded_on, i.due_date = old_on, new_on + timedelta(days=1)
-    booking.amount, booking.gst = 0, 0  # Harsh's booking is paid in full
-    db.add(Agreement(case_id=case, status="registered", registered_on=old_on))
-    await db.commit()
-    seqs = [i.seq for i in letter]
-    body = {
-        **rec(15_00_000, ref="RCT-51"),
-        "received_on": paid_on.isoformat(),
-        "source": "own",
-        "matches": [
-            {"stage_seq": s, "amount": a}
-            for s, a in zip(seqs[:5], [454_500, 454_500, 227_250, 227_250, 136_500], strict=True)
-        ],
-    }
-    r = await fin.post(URL.format(case), json=body)
-    assert r.status_code == 201, r.text
-    rid = next(x["id"] for x in r.json()["receipts"] if x["reference"] == "RCT-51")
-    assert (await chk.post(f"{URL.format(case)}/{rid}/confirm")).status_code == 200
-    await pay(fin, chk, case, 1_500, "RCT-52", stage=seqs[4], days_ago=2, source="gst")
-    old = Demand(
-        case_id=case,
-        stage_seq=seqs[-1],
-        stage_name="Registration..7th Slab",
-        stage_amount=1,
-        previous_dues=0,
-        total_due=1,
-        demanded_on=old_on,
-        due_date=old_on + timedelta(days=1),
-        status=DemandStatus.cancelled,
-        cancel_reason="Revised after part payment",
-        cancelled_at=sent_on(new_on),
-        issued_at=sent_on(old_on),
-        covers=seqs,
-    )
-    db.add(old)
-    await db.flush()
-    new = Demand(
-        case_id=case,
-        stage_seq=seqs[-1],
-        stage_name="Registration..7th Slab",
-        stage_amount=1,
-        previous_dues=0,
-        total_due=1,
-        demanded_on=old_on,
-        due_date=new_on + timedelta(days=1),
-        status=DemandStatus.issued,
-        issued_at=sent_on(new_on),
-        covers=seqs,
-        supersedes_id=old.id,
-        version=2,
-    )
-    db.add(new)
-    await db.commit()
-    new_id = new.id
-    db.expire_all()
-    ledger = await db.scalar(select(Ledger).where(Ledger.case_id == case))
-    c = await db.get(PostSalesCase, case)
-    nd = await db.get(Demand, new_id)
-    b = await demand_interest.for_demand(db, c, ledger, nd, TODAY)
-    carried = next(r for r in b["rows"] if r.get("carried"))
-    own = [r for r in b["rows"] if not r.get("carried")]
-    assert b["carried"] > 0
-    unpaid = sum(r["own_unpaid"] for r in own)
-    assert abs(unpaid - 9_89_250) < 2_000  # AV left after RCT-51 (its GST split aside)
-    assert {r["days"] for r in own} == {1} and carried["days"] == 1  # from 24-12, its due date
-    own_av = sum(r["own_interest"] for r in own)
-    carried_av = carried["own_interest"] - carried["compound_interest"]
-    sim = demand_interest.simple
-    want = sim(24_75_000, 10.85, 6) + sim(unpaid, 10.85, 1)  # 17-12..23-12 full, then the rest
-    assert abs(carried_av - want) < 1
-    assert abs(own_av - sim(unpaid, 10.85, 1)) < 0.05

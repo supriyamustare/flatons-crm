@@ -4,10 +4,9 @@
     poetry run python -m app.services.interest_check --all      (every sent demand, checked)
 
 --all works out each sent demand's interest a second way, straight from the formula: for everything
-unpaid on its letter (its slabs and earlier dues), (agreement value unpaid x 10.85% + GST unpaid
-x 18%) / 365 x days since the due date printed on the letter, plus 18% GST on
-that. Where a customer paid part of a slab during the delay, the CRM counts each day on what was
-unpaid that day, so the two differ and the reason is shown.
+unpaid on its letter (its slabs and earlier dues), (agreement value unpaid x 10.85% + GST unpaid x 18%) / 365 x days since the letter's due date,
+plus 18% GST on that. Where a customer paid part of a slab during the delay, the CRM counts each
+day on what was unpaid that day, so the two differ and the reason is shown.
 
 Prints the agreement registration date, each stage's due date, payments, days late, the three parts of
 the formulae sheet (interest on agreement value, on GST, GST on interest) and, where a stage has none, why."""
@@ -79,14 +78,6 @@ async def explain(db, did: int, as_of: date) -> list[str]:
         f"  interest accrued (AV + GST): Rs {b['accrued']:,.2f}   GST on it: Rs {b['gst_on_accrued']:,.2f}"
         f"   interest received: Rs {b['received_gross']:,.2f}",
         f"  total dues towards interest now (stages up to this demand): Rs {b['payable']:,.2f}",
-        *(
-            [
-                f"  incl. Rs {b['carried']:,.2f} interest carried from earlier letters, and interest "
-                "on it from this demand date"
-            ]
-            if b.get("carried")
-            else []
-        ),
         "  (* = stages this demand covers)",
     ]
     return out
@@ -108,7 +99,9 @@ async def audit(db, as_of: date) -> list[dict]:
             continue
         b = await demand_interest.for_demand(db, case, ledger, d, as_of)
         crm = b["payable"]
-        on_letter = demand_interest.letter_stages(ledger, d, as_of)  # its slabs + earlier dues
+        on_letter = demand_interest.letter_stages(
+            ledger, d, as_of
+        )  # its slabs + earlier unpaid dues
         receipts = list(await db.scalars(select(Receipt).where(Receipt.case_id == case.id)))
         pays = demand_interest.stage_payments(receipts, as_of)
         agreed = date.fromisoformat(b["agreement_on"]) if b["agreement_on"] else None
@@ -121,10 +114,7 @@ async def audit(db, as_of: date) -> list[dict]:
                 continue
             paid_av, paid_gst = demand_interest.paid_split(i.amount, i.gst, pays.get(i.seq, []))
             av, gst = i.amount - paid_av, i.gst - paid_gst
-            # from the due date printed on the letter to today, on what is unpaid now
-            start = d.due_date or max(i.due_date, agreed)
-            if any(dt > start for dt, *_ in pays.get(i.seq, [])):
-                reasons.add("paid in part during the delay (CRM counts each day's unpaid amount)")
+            start = d.due_date or max(i.due_date, agreed)  # the letter's printed due date
             days = max(0, (as_of - start).days)
             if av or gst:
                 days_shown.add(days)
@@ -132,16 +122,9 @@ async def audit(db, as_of: date) -> list[dict]:
             formula += demand_interest.simple(av, b["own_rate"], days) + demand_interest.simple(
                 gst, b["gst_rate"], days
             )
+            if any(dt > start for dt, *_ in pays.get(i.seq, [])):
+                reasons.add("paid in part during the delay (CRM counts each day's unpaid amount)")
         formula = round(round(formula, 2) * (1 + b["gst_on_interest_rate"] / 100), 2)
-        # interest carried from earlier letters, plus interest on it once past the due date
-        carried = await demand_interest.carried_before(db, case, ledger, d, on_letter, as_of)
-        if carried["gross"] > 0:
-            cdays = (as_of - d.due_date).days if as_of > d.due_date else 0
-            on_it = demand_interest.simple(carried["gross"], b["own_rate"], max(cdays, 0))
-            formula = round(
-                formula + carried["gross"] + on_it * (1 + b["gst_on_interest_rate"] / 100), 2
-            )
-            reasons.add(f"incl. Rs {carried['gross']:,.2f} carried from earlier letters")
         interest_paid = sum(
             r.amount
             for r in receipts

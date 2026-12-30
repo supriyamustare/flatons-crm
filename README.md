@@ -1270,20 +1270,11 @@ interest = everything unpaid on its letter (its slabs and earlier dues), from th
 (demand_interest.for_demand / letter_stages). A customer's total (Centralize, Receipts) counts each unpaid slab once,
 from the first letter that asked for it (for_case). Centralize › Interest letters updates every letter with interest.
 
-### Interest counts from the due date again (30 Dec 2026)
-Manager's instruction: the demand-date rule of 24 Dec ("count from the demand date, restart the day after a part
-payment") is withdrawn; interest is back to the earlier method:
-- A sent letter's interest counts from the due date printed on it ("by DD-MM-YYYY") to today, on everything unpaid
-  on the letter (its slabs and earlier unpaid dues), at 10.85% on the agreement value and 18% on GST, plus 18% GST on
-  the interest.
-- A part payment during the delay: day by day -- interest on the full unpaid amount up to the payment, then on what
-  is left. Nothing restarts and nothing built up before the payment is dropped. Payments before the due date only
-  reduce what is unpaid.
-- Interest carried into the next letter (kept from 28 Dec): what built up under the earlier letter, from its due date
-  to the new letter's due date (day by day, as above), is carried into the new letter; after the new letter's due
-  date each day adds interest on the unpaid amounts and on the carried interest too.
-`interest_check DMD-000xx` / `--all` compares the straight formula with the CRM; a letter part paid during the delay
-shows EXPLAINED ("paid in part during the delay").
+### Interest: back to the 23 Dec 2026 method (30 Dec 2026)
+Manager's instruction: interest works exactly as it did before 24 Dec. The demand-date rule (24 Dec) and the interest
+carried from earlier letters (28-29 Dec) are withdrawn. A sent letter's interest counts from the due date printed on
+it to today, on everything still unpaid on the letter, day by day (a part payment reduces it from its date); a
+customer's total counts each unpaid slab once, from the first letter that asked for it.
 
 ### Cancelling a registered agreement (29 Dec 2026)
 Agreement tab › "Cancel registered agreement" (once the agreement is registered): total received (confirmed, excluding
